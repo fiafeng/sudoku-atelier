@@ -1,0 +1,19 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationBarTitleText": "数独工坊",
+        "navigationBarBackgroundColor": "#1f2a30",
+        "navigationBarTextStyle": "white",
+        "backgroundColor": "#f3eee3"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "数独工坊",
+    "navigationBarBackgroundColor": "#1f2a30",
+    "backgroundColor": "#f3eee3"
+  }
+}
