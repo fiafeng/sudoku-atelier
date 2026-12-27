@@ -5,7 +5,7 @@
 再运行：
     python tests/h5-features.py
 
-覆盖手机首屏布局、计时与暂停、多选批量、色弱主题、自定义已知数、题库、每日一题、
+覆盖手机首屏布局、H5 宽屏弹窗与推理弹窗、计时与暂停、多选批量、色弱主题、自定义已知数、题库、每日一题、
 导入、导出/分享链接、打印、战绩记录。
 """
 
@@ -53,9 +53,9 @@ def launch_browser(playwright):
         return playwright.chromium.launch(headless=True)
 
 
-def make_page(browser):
+def make_page(browser, width=390, height=844):
     options = {
-        "viewport": {"width": 390, "height": 844},
+        "viewport": {"width": width, "height": height},
         "locale": "zh-CN",
     }
     if browser.browser_type.name == "chromium":
@@ -279,6 +279,58 @@ def test_h5_features(browser, url):
     context.close()
 
 
+def test_desktop_overlays(browser, url):
+    context, page, errors = make_page(browser, 1440, 900)
+    load(page, url)
+
+    page.locator(".hero-actions .small-action").filter(has_text="设置").click()
+    page.wait_for_selector(".sheet-panel", timeout=5000)
+    sheet = page.evaluate(
+        """() => {
+          const node = document.querySelector('.sheet-panel');
+          const rect = node.getBoundingClientRect();
+          return {
+            top: rect.top,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: innerHeight,
+          };
+        }"""
+    )
+    assert sheet["bottom"] < sheet["height"] - 40, sheet
+    assert abs((sheet["top"] + sheet["bottom"]) / 2 - sheet["height"] / 2) < 12, sheet
+    assert sheet["width"] <= 560, sheet
+    close_sheet(page)
+
+    page.locator(".action-button").filter(has_text="推理").click()
+    page.wait_for_selector(".wt-root", timeout=10000)
+    page.wait_for_selector(".wt-panel", timeout=5000)
+    overlay = page.evaluate(
+        """() => {
+          const panel = document.querySelector('.wt-panel').getBoundingClientRect();
+          const board = document.querySelector('.wt-board').getBoundingClientRect();
+          return {
+            panelTop: panel.top,
+            panelBottom: panel.bottom,
+            panelWidth: panel.width,
+            panelHeight: panel.height,
+            boardWidth: board.width,
+            viewportWidth: innerWidth,
+            viewportHeight: innerHeight,
+          };
+        }"""
+    )
+    assert overlay["panelWidth"] <= 760, overlay
+    assert overlay["panelHeight"] <= overlay["viewportHeight"] - 40, overlay
+    assert overlay["boardWidth"] <= 500, overlay
+    assert overlay["boardWidth"] < overlay["viewportWidth"] * 0.5, overlay
+    page.locator(".wt-close").click()
+    page.wait_for_selector(".wt-root", state="detached", timeout=5000)
+
+    assert not errors, errors
+    context.close()
+
+
 def main():
     if not DIST.exists():
         raise SystemExit("dist/build/h5 不存在，请先运行 npm run build:h5")
@@ -288,6 +340,7 @@ def main():
             browser = launch_browser(playwright)
             try:
                 test_h5_features(browser, url)
+                test_desktop_overlays(browser, url)
             finally:
                 browser.close()
     finally:

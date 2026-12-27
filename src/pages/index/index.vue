@@ -349,7 +349,7 @@
         <text>玩法说明</text>
         <text class="link-arrow">›</text>
       </view>
-      <text class="version-note">uni-app 版本 0.2.1</text>
+      <text class="version-note">uni-app 版本 0.2.2</text>
     </BottomSheet>
 
     <BottomSheet

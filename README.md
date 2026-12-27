@@ -30,6 +30,12 @@ uni-app 版复用了 Web 主版的核心生成、变体规则、逻辑推理与�
 | --- | --- |
 | ![逐步推理](screenshots/walkthrough.png) | ![窗口数独](screenshots/window.png) |
 
+H5 宽屏下的居中弹窗（手机端仍为底部抽屉 / 全屏推理）：
+
+| 设置弹窗 | 逐步推理弹窗 |
+| --- | --- |
+| ![H5 居中设置弹窗](screenshots/desktop-sheet.png) | ![H5 居中推理弹窗](screenshots/desktop-walkthrough.png) |
+
 ## 当前功能
 
 - 六档难度：入门、简单、中等、困难、专家、极限。
@@ -65,6 +71,7 @@ uni-app 版复用了 Web 主版的核心生成、变体规则、逻辑推理与�
 ## 平台能力与限制
 
 - **H5**：完整实现计时、题库、每日一题、战绩、导入导出、分享链接、打印与题集打印。直接打印调用浏览器打印对话框，并生成 A4 版式。
+- **H5 宽屏**：窗口宽度达到 768px 时，生成器、设置、提示、说明等底部抽屉改为居中对话框，逐步推理改为居中弹窗并限制棋盘最大宽度；手机端仍保留底部抽屉和全屏推理。
 - **微信小程序 / App**：导入、导出 JSON/题面、复制分享链接、计时、题库、每日一题、战绩、多选、色弱与自定义已知数都可在运行时使用。当前直接打印与题集打印只在 H5 版提供；App/小程序会给出提示，可以复制分享链接到浏览器中打开 H5 版后打印。
 - 小程序原生分享菜单没有额外配置；应用内提供的是复制分享链接。
 - 分享链接指向 GitHub Pages 上的 H5 版，打开后会用同一题面、规则和答案载入当前对局。
@@ -137,12 +144,12 @@ H5 构建产物在 `dist/build/h5`，微信小程序构建产物在 `dist/build/
 
 ## Android 安装包
 
-当前版本：`v0.2.1`。
+当前版本：`v0.2.2`。
 
-- 文件：[`release/sudoku-atelier-0.2.1.apk`](release/sudoku-atelier-0.2.1.apk)
-- GitHub Release：[v0.2.1](https://github.com/fiafeng/sudoku-atelier/releases/tag/v0.2.1)
+- 文件：[`release/sudoku-atelier-0.2.2.apk`](release/sudoku-atelier-0.2.2.apk)
+- GitHub Release：[v0.2.2](https://github.com/fiafeng/sudoku-atelier/releases/tag/v0.2.2)
 - 包名：`com.sudokuatelier.app`
-- 版本：`0.2.1`（versionCode 210）
+- 版本：`0.2.2`（versionCode 220）
 - DCloud appid：`__UNI__611F285`
 - 签名：DCloud 云端证书
 - 支持 CPU：`arm64-v8a`、`armeabi-v7a`、`x86`
@@ -150,7 +157,7 @@ H5 构建产物在 `dist/build/h5`，微信小程序构建产物在 `dist/build/
 - 应用图标：数独工坊九宫格图标
 - 校验值见 [`release/SHA256SUMS.txt`](release/SHA256SUMS.txt)
 
-这份 APK 通过 HBuilderX 登录账号云端打包生成，应用已关闭 uni 统计。它是测试包，不适合直接提交应用商店；正式发布前需要补充隐私合规配置并使用自己的签名证书。APK 中仍会看到 DCloud 运行时带入的基础权限（网络、存储、设备状态等），当前应用代码不读取这些权限。旧版本 `v0.1.0`、`v0.2.0` 仍保留在 GitHub/Gitee 的 Releases 页面。
+这份 APK 通过 HBuilderX 登录账号云端打包生成，应用已关闭 uni 统计。它是测试包，不适合直接提交应用商店；正式发布前需要补充隐私合规配置并使用自己的签名证书。APK 中仍会看到 DCloud 运行时带入的基础权限（网络、存储、设备状态等），当前应用代码不读取这些权限。旧版本 `v0.1.0`、`v0.2.0`、`v0.2.1` 仍保留在 GitHub/Gitee 的 Releases 页面。
 
 使用 HBuilderX CLI 重新打包 Android：
 
@@ -191,7 +198,7 @@ npm run test:features
 
 主流程测试覆盖初始题目生成、填写、撤销/重做、笔记、擦除、提示、规则题生成、规则范围、深色主题、当前确认盘面推理、系统标准解法、反证试探分支、步骤目录和刷新后的本地恢复。
 
-功能测试覆盖手机首屏布局、计时与暂停、多选批量、色弱主题、自定义已知数、题库收藏/重命名、每日一题入口、近完成题面导入、导出分享链接、打印与战绩记录。
+功能测试覆盖手机首屏布局、H5 宽屏居中弹窗与推理面板尺寸、计时与暂停、多选批量、色弱主题、自定义已知数、题库收藏/重命名、每日一题入口、近完成题面导入、导出分享链接、打印与战绩记录。
 
 构建验证：
 

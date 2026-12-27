@@ -135,4 +135,33 @@ function emitClose() {
   border-top: 1rpx solid var(--line);
   background: var(--panel);
 }
+
+/* H5 宽屏使用居中对话框；手机端保持底部抽屉。 */
+@media (min-width: 768px) {
+  .sheet-root {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 28px;
+    box-sizing: border-box;
+  }
+
+  .sheet-panel {
+    position: relative;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    left: auto;
+    width: 100%;
+    max-width: 520px;
+    max-height: 86vh;
+    border-radius: 26px;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.28);
+    transform: none;
+  }
+
+  .sheet-scroll {
+    max-height: 60vh;
+  }
+}
 </style>

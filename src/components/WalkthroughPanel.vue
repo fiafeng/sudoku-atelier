@@ -1,6 +1,7 @@
 <template>
-  <view v-if="visible" class="wt-root">
-    <view class="wt-header">
+  <view v-if="visible" class="wt-root" @tap="close">
+    <view class="wt-panel" @tap.stop>
+      <view class="wt-header">
       <view class="wt-top">
         <view class="wt-heading">
           <text class="wt-kicker">WALKTHROUGH</text>
@@ -104,6 +105,7 @@
       <view class="wt-control is-primary" :class="{ 'is-disabled': atEnd }" hover-class="is-pressed" @tap="nextStep">下一步</view>
       <view class="wt-control" :class="{ 'is-disabled': nextKeyIndex < 0 }" hover-class="is-pressed" @tap="nextKeyStep">下一关键步</view>
       <view class="wt-control" :class="{ 'is-playing': autoPlaying }" hover-class="is-pressed" @tap="toggleAuto">{{ autoLabel }}</view>
+    </view>
     </view>
   </view>
 </template>
@@ -403,9 +405,21 @@ onBeforeUnmount(stopAuto);
   left: 0;
   z-index: 950;
   display: flex;
-  flex-direction: column;
-  background: var(--paper);
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 16, 18, 0.55);
   color: var(--ink);
+}
+
+.wt-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--paper);
 }
 
 .wt-header {
@@ -520,11 +534,15 @@ onBeforeUnmount(stopAuto);
 }
 
 .wt-scroll-inner {
+  max-width: 620px;
+  margin: 0 auto;
   padding: 20rpx 24rpx 30rpx;
 }
 
 .wt-board {
   width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
 }
 
 .wt-step-card {
@@ -807,5 +825,22 @@ onBeforeUnmount(stopAuto);
 
 .wt-control.is-disabled {
   opacity: 0.36;
+}
+
+/* H5/宽屏使用居中推理弹窗；手机端保持全屏面板。 */
+@media (min-width: 768px) {
+  .wt-root {
+    padding: 28px;
+    box-sizing: border-box;
+  }
+
+  .wt-panel {
+    width: 100%;
+    max-width: 720px;
+    height: 88vh;
+    max-height: 900px;
+    border-radius: 26px;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.3);
+  }
 }
 </style>

@@ -1,1 +1,1 @@
-8325ace7d9b050a53c4194f17330e97ed697defb815ca1a1e3af38f00469633e  sudoku-atelier-0.2.1.apk
+771491a1160b2dbe40ad04719816d1c9ea2ef247d7be9e20182fa6c7aac735eb  sudoku-atelier-0.2.2.apk

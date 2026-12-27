@@ -277,7 +277,7 @@ export function buildExportJson(game, extra) {
   const opts = extra || {};
   return JSON.stringify({
     generator: '数独工坊',
-    generatorVersion: '0.2.1',
+    generatorVersion: '0.2.2',
     exportedAt: new Date().toISOString(),
     difficulty: game.difficulty,
     difficultyLabel: opts.difficultyLabel || game.difficulty,

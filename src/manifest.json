@@ -2,8 +2,8 @@
     "name" : "数独工坊",
     "appid" : "__UNI__611F285",
     "description" : "数独工坊 uni-app 版：标准数独、特殊规则与窗口、锯齿、连续、杀手四种专项玩法。",
-    "versionName" : "0.2.1",
-    "versionCode" : "210",
+    "versionName" : "0.2.2",
+    "versionCode" : "220",
     "transformPx" : false,
     "vueVersion" : "3",
     "uniStatistics" : {
