@@ -112,6 +112,7 @@ H5 构建产物在 `dist/build/h5`，微信小程序构建产物在 `dist/build/
 当前已经生成了一份可直接安装的测试包：
 
 - 文件：[`release/sudoku-atelier-0.1.0.apk`](release/sudoku-atelier-0.1.0.apk)
+- GitHub Release：[v0.1.0](https://github.com/fiafeng/sudoku-atelier/releases/tag/v0.1.0)
 - 包名：`com.sudokuatelier.app`
 - 版本：`0.1.0`（versionCode 100）
 - DCloud appid：`__UNI__611F285`
