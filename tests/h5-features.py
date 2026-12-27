@@ -6,8 +6,9 @@
     python tests/h5-features.py
 
 覆盖手机首屏布局、H5 宽屏双栏与弹窗、键盘快捷键、规则解释、生成 Worker、计时与暂停、多选批量、
-色弱主题、自定义已知数、题库、每日一题、导入、导出/分享链接、打印、战绩记录。
-Chromium 额外覆盖备份下载/复制/恢复和 PWA 离线；其他浏览器跳过依赖浏览器安装/剪贴板的子项。
+色弱主题、自定义已知数、题库搜索/筛选/批量、月历与成就、六种变体与纯逻辑生成、导入、导出/分享链接、
+打印、战绩记录、大字号、减少动效与 ARIA。Chromium 额外覆盖备份下载/复制/文件导入/选择性恢复/安全快照、
+分享卡图片、PDF 题集、PWA 离线、安装提示与更新横幅；其他浏览器跳过依赖浏览器安装/剪贴板/文件下载的子项。
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ import functools
 import http.server
 import json
 import os
+import re
+import tempfile
 import threading
 from pathlib import Path
 
@@ -317,11 +320,14 @@ def test_desktop_overlays(browser, url):
     assert layout["inner"]["width"] >= 900, layout
     assert layout["play"]["x"] >= layout["board"]["x"] + layout["board"]["width"], layout
     assert abs(layout["play"]["y"] - layout["board"]["y"]) < 30, layout
+    assert page.locator(".desktop-candidate-wrap .candidate-panel").is_visible()
+    assert page.locator('.board[role="grid"]').count() == 1
 
     game = read_game(page)
     blank = next(index for index, value in enumerate(game["puzzle"]) if value == 0)
     digit = game["solution"][blank]
     page.locator(".cell").nth(blank).click()
+    assert page.locator(".desktop-candidate-wrap .candidate-allowed").count() == 1
     page.keyboard.press(str(digit))
     wait_game(page, f"g.values[{blank}] === {digit}")
     page.keyboard.press("Backspace")
@@ -333,6 +339,11 @@ def test_desktop_overlays(browser, url):
     page.keyboard.press("n")
     assert "is-active" in (page.locator(".tool-button").filter(has_text="笔记").get_attribute("class") or "")
     page.keyboard.press("n")
+
+    page.locator(".desktop-keyboard-button").click()
+    page.wait_for_selector(".shortcut-list", timeout=5000)
+    assert page.locator(".shortcut-row").count() >= 8
+    close_sheet(page)
 
     page.locator(".hero-actions .small-action").filter(has_text="设置").click()
     page.wait_for_selector(".sheet-panel", timeout=5000)
@@ -413,6 +424,8 @@ def test_backup_roundtrip(browser, url):
 
     restored_context, restored_page, restored_errors = make_page(browser)
     load(restored_page, url)
+    initial_game = read_game(restored_page)
+    assert initial_game["puzzle"] != game["puzzle"]
     restored_page.locator(".hero-actions .small-action").filter(has_text="设置").click()
     restored_page.wait_for_selector(".sheet-root", timeout=5000)
     restored_page.get_by_text("数据备份与恢复", exact=True).click()
@@ -430,6 +443,20 @@ def test_backup_roundtrip(browser, url):
     assert restored["values"][blank] == game["solution"][blank]
     entries = read_storage(restored_page, LIBRARY_KEY)["entries"]
     assert any(entry["game"]["puzzle"] == game["puzzle"] for entry in entries)
+
+    restored_page.locator(".hero-actions .small-action").filter(has_text="设置").click()
+    restored_page.wait_for_selector(".sheet-root", timeout=5000)
+    restored_page.get_by_text("数据备份与恢复", exact=True).click()
+    restored_page.wait_for_selector(".backup-textarea", timeout=5000)
+    restored_page.locator(".safety-restore-button").click()
+    restored_page.wait_for_selector("uni-modal", timeout=5000)
+    with restored_page.expect_navigation(wait_until="domcontentloaded", timeout=15000):
+        restored_page.locator("uni-modal").get_by_text("恢复快照", exact=True).last.click()
+    restored_page.wait_for_selector(".cell", timeout=60000)
+    restored_page.wait_for_selector(".loading-mask", state="detached", timeout=60000)
+    restored_page.wait_for_timeout(300)
+    safety_game = read_game(restored_page)
+    assert safety_game["puzzle"] == initial_game["puzzle"]
     assert not restored_errors, restored_errors
     restored_context.close()
 
@@ -463,6 +490,239 @@ def test_pwa_offline(browser, url):
     context.close()
 
 
+def test_extended_features(browser, url):
+    context, page, errors = make_page(browser)
+    load(page, url)
+
+    assert page.locator('.board[role="grid"]').count() == 1
+    assert page.locator('.cell[role="gridcell"]').count() == 81
+    assert page.locator('.cell[tabindex="0"]').count() == 1
+
+    game = read_game(page)
+    blank = next(index for index, value in enumerate(game["puzzle"]) if value == 0)
+    fill_correct_cell(page, blank, game["solution"][blank])
+    wait_game(page, f"g.values[{blank}] === {game['solution'][blank]}")
+
+    open_sheet_from_feature(page, "题库")
+    page.wait_for_selector(".library-search-input", timeout=5000)
+    initial_items = page.locator(".library-item").count()
+    assert initial_items >= 1
+    search = page.locator(".library-search-input input")
+    search.fill("绝对不存在的题库条目")
+    page.wait_for_timeout(350)
+    assert page.locator(".library-item").count() == 0
+    search.fill("")
+    page.wait_for_timeout(350)
+    assert page.locator(".library-item").count() >= 1
+    page.locator(".library-filter-toggle").click()
+    page.wait_for_timeout(200)
+    assert "逻辑" in page.locator(".sheet-root").inner_text()
+    page.locator(".library-toolbar-button").filter(has_text="批量管理").click()
+    page.wait_for_selector(".batch-bar", timeout=5000)
+    close_sheet(page)
+
+    open_sheet_from_feature(page, "战绩")
+    assert page.locator(".calendar").count() == 1
+    assert page.locator(".calendar-weekday").count() == 7
+    assert page.locator(".achievement-card").count() == 15
+    close_sheet(page)
+
+    page.locator(".hero-actions .small-action").filter(has_text="设置").click()
+    page.wait_for_selector(".sheet-root", timeout=5000)
+    base_font = page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)")
+    large_text_row = page.locator(".setting-row").filter(has_text="大字号")
+    large_text_row.locator("uni-switch").click()
+    page.wait_for_timeout(350)
+    large_font = page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)")
+    assert 1.1 < large_font / base_font < 1.2, (base_font, large_font)
+    large_text_row.locator("uni-switch").click()
+    page.wait_for_timeout(350)
+    restored_font = page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)")
+    assert abs(restored_font - base_font) < 0.2, (base_font, restored_font)
+    reduce_row = page.locator(".setting-row").filter(has_text="减少动效")
+    reduce_row.locator("uni-switch").click()
+    page.wait_for_timeout(200)
+    assert "reduce-motion" in (page.locator(".page").get_attribute("class") or "")
+    reduce_row.locator("uni-switch").click()
+    page.wait_for_timeout(200)
+    assert "reduce-motion" not in (page.locator(".page").get_attribute("class") or "")
+    close_sheet(page)
+
+    page.locator(".hero-actions .small-action").filter(has_text="新题").click()
+    page.wait_for_selector(".sheet-root", timeout=5000)
+    page.locator(".sheet-root .chip").filter(has_text="温度计").click()
+    page.locator(".sheet-root .chip").filter(has_text="不用试探").click()
+    page.locator(".sheet-root .primary-button").filter(has_text="生成新题").click()
+    wait_game(page, "g.rules.variant === 'thermo' && g.noGuess === true")
+    assert page.locator(".mode-title").inner_text() == "温度计数独"
+    assert page.locator(".meta-logic").count() == 1
+    assert page.locator(".overlay-line.is-thermo").count() > 0
+    assert page.locator(".overlay-dot.is-thermo").count() > 0
+    thermo = read_game(page)
+    assert len(thermo["rules"]["metaConstraints"]) >= 2
+    assert thermo["logicRating"] < 4, thermo["logicRating"]
+
+    page.locator(".hero-actions .small-action").filter(has_text="新题").click()
+    page.wait_for_selector(".sheet-root", timeout=5000)
+    page.locator(".sheet-root .chip").filter(has_text="超数独").click()
+    page.locator(".sheet-root .chip").filter(has_text="不限").click()
+    page.locator(".sheet-root .primary-button").filter(has_text="生成新题").click()
+    wait_game(page, "g.rules.variant === 'hyper'")
+    assert page.locator(".mode-title").inner_text() == "超数独"
+    assert page.locator(".overlay-window").count() == 4
+    assert read_game(page)["noGuess"] is False
+
+    assert not errors, errors
+    context.close()
+
+
+def test_share_card_and_pdf(browser, url):
+    if browser.browser_type.name != "chromium":
+        return
+    context, page, errors = make_page(browser)
+    load(page, url)
+    open_sheet_from_feature(page, "导出")
+    page.wait_for_selector(".share-card", timeout=5000)
+    page.wait_for_function(
+        """() => {
+          const node = document.querySelector('.share-card-image div');
+          return node && (node.style.backgroundImage || '').includes('data:image/png');
+        }""",
+        timeout=15000,
+    )
+    page.wait_for_function(
+        """() => {
+          const node = document.querySelector('.share-card-qr div');
+          return node && (node.style.backgroundImage || '').includes('data:image/gif');
+        }""",
+        timeout=10000,
+    )
+    page.get_by_text("保存题面图片", exact=True).scroll_into_view_if_needed()
+    with page.expect_download(timeout=20000) as image_info:
+        page.get_by_text("保存题面图片", exact=True).click()
+    image_download = image_info.value
+    assert image_download.suggested_filename.endswith(".png")
+    assert Path(image_download.path()).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    page.locator(".print-count-input input").fill("1")
+    pdf_button = page.get_by_text("保存 PDF 题集", exact=True)
+    pdf_button.scroll_into_view_if_needed()
+    with page.expect_download(timeout=120000) as pdf_info:
+        pdf_button.click()
+    pdf_download = pdf_info.value
+    assert pdf_download.suggested_filename.endswith(".pdf")
+    pdf_data = Path(pdf_download.path()).read_bytes()
+    assert pdf_data.startswith(b"%PDF")
+    assert len(re.findall(rb"/Type\s*/Page\b", pdf_data)) == 2
+    assert not errors, errors
+    context.close()
+
+
+def test_pwa_prompts(browser, url):
+    if browser.browser_type.name != "chromium":
+        return
+    context, page, errors = make_page(browser)
+    load(page, url)
+    page.evaluate(
+        """() => {
+          const event = new Event('beforeinstallprompt');
+          Object.defineProperty(event, 'prompt', {
+            value: () => { window.__installPrompted = true; },
+          });
+          Object.defineProperty(event, 'userChoice', {
+            value: Promise.resolve({ outcome: 'accepted' }),
+          });
+          window.dispatchEvent(event);
+        }"""
+    )
+    page.locator(".hero-actions .small-action").filter(has_text="设置").click()
+    page.wait_for_selector(".sheet-root", timeout=5000)
+    install_row = page.locator(".link-row").filter(has_text="安装到桌面")
+    assert install_row.count() == 1
+    install_row.click()
+    page.wait_for_function("window.__installPrompted === true", timeout=5000)
+    assert page.locator(".link-row").filter(has_text="安装到桌面").count() == 0
+    close_sheet(page)
+
+    page.wait_for_function(
+        "navigator.serviceWorker && navigator.serviceWorker.controller !== null",
+        timeout=15000,
+    )
+    page.reload(wait_until="domcontentloaded", timeout=60000)
+    page.wait_for_selector(".cell", timeout=60000)
+    page.wait_for_selector(".loading-mask", state="detached", timeout=60000)
+    page.wait_for_timeout(300)
+    page.evaluate("navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+    page.wait_for_selector(".update-banner", timeout=5000)
+    assert "发现新版本" in page.locator(".update-banner").inner_text()
+    assert not errors, errors
+    context.close()
+
+
+def test_backup_file_selective(browser, url):
+    if browser.browser_type.name != "chromium":
+        return
+    source_context, source_page, source_errors = make_page(browser)
+    load(source_page, url)
+    source_game = read_game(source_page)
+    source_blank = next(index for index, value in enumerate(source_game["puzzle"]) if value == 0)
+    fill_correct_cell(source_page, source_blank, source_game["solution"][source_blank])
+    wait_game(source_page, f"g.values[{source_blank}] === {source_game['solution'][source_blank]}")
+    open_sheet_from_feature(source_page, "题库")
+    source_page.wait_for_selector(".library-item", timeout=5000)
+    close_sheet(source_page)
+    source_page.locator(".hero-actions .small-action").filter(has_text="设置").click()
+    source_page.wait_for_selector(".sheet-root", timeout=5000)
+    source_page.get_by_text("数据备份与恢复", exact=True).click()
+    source_page.wait_for_selector(".backup-section", timeout=5000)
+    with source_page.expect_download(timeout=10000) as download_info:
+        source_page.get_by_text("下载备份文件", exact=True).click()
+    backup_bytes = Path(download_info.value.path()).read_bytes()
+    assert backup_bytes.startswith(b"{")
+    assert not source_errors, source_errors
+    source_context.close()
+    temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".json")
+    temp_file.write(backup_bytes)
+    temp_file.close()
+    backup_file = temp_file.name
+
+    target_context, target_page, target_errors = make_page(browser)
+    load(target_page, url)
+    initial_game = read_game(target_page)
+    target_page.locator(".hero-actions .small-action").filter(has_text="设置").click()
+    target_page.wait_for_selector(".sheet-root", timeout=5000)
+    target_page.get_by_text("数据备份与恢复", exact=True).click()
+    target_page.wait_for_selector(".backup-section", timeout=5000)
+    with target_page.expect_file_chooser() as chooser_info:
+        target_page.locator(".backup-file-button").filter(has_text="选择备份文件").click()
+    chooser_info.value.set_files(backup_file)
+    target_page.wait_for_function(
+        "document.querySelector('.backup-textarea textarea') && document.querySelector('.backup-textarea textarea').value.length > 0",
+        timeout=10000,
+    )
+    target_page.locator(".restore-scope").filter(has_text="仅题库").click()
+    target_page.locator(".backup-button").filter(has_text="恢复题库").click()
+    target_page.wait_for_selector("uni-modal", timeout=5000)
+    with target_page.expect_navigation(wait_until="domcontentloaded", timeout=15000):
+        target_page.locator("uni-modal").get_by_text("覆盖恢复", exact=True).last.click()
+    target_page.wait_for_selector(".cell", timeout=60000)
+    target_page.wait_for_selector(".loading-mask", state="detached", timeout=60000)
+    target_page.wait_for_timeout(300)
+    restored_game = read_game(target_page)
+    assert restored_game["puzzle"] == initial_game["puzzle"]
+    entries = read_storage(target_page, LIBRARY_KEY)["entries"]
+    assert any(entry["game"]["puzzle"] == source_game["puzzle"] for entry in entries)
+
+    target_page.locator(".hero-actions .small-action").filter(has_text="设置").click()
+    target_page.wait_for_selector(".sheet-root", timeout=5000)
+    target_page.get_by_text("数据备份与恢复", exact=True).click()
+    target_page.wait_for_selector(".backup-section", timeout=5000)
+    assert target_page.locator(".safety-restore-button").count() == 1
+    assert not target_errors, target_errors
+    target_context.close()
+    Path(backup_file).unlink(missing_ok=True)
+
+
 def main():
     if not DIST.exists():
         raise SystemExit("dist/build/h5 不存在，请先运行 npm run build:h5")
@@ -472,9 +732,13 @@ def main():
             browser = launch_browser(playwright)
             try:
                 test_h5_features(browser, url)
+                test_extended_features(browser, url)
                 test_desktop_overlays(browser, url)
                 test_backup_roundtrip(browser, url)
+                test_backup_file_selective(browser, url)
+                test_share_card_and_pdf(browser, url)
                 test_pwa_offline(browser, url)
+                test_pwa_prompts(browser, url)
             finally:
                 browser.close()
     finally:

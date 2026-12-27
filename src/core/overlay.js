@@ -1,4 +1,5 @@
 import Variants from './sudoku-variants.js';
+import Extra from './variant-extra.js';
 
 const pct = (value) => `${(value / 9) * 100}%`;
 
@@ -100,8 +101,8 @@ function buildKillerOverlay(rules) {
   return { boxes: [], lines, dots: [], cageSums };
 }
 
-function buildWindokuOverlay() {
-  const boxes = [[1, 1], [1, 5], [5, 1], [5, 5]].map(([left, top]) => ({
+function boxOverlay(windows) {
+  const boxes = windows.map(([left, top]) => ({
     style: {
       left: pct(left),
       top: pct(top),
@@ -110,6 +111,63 @@ function buildWindokuOverlay() {
     },
   }));
   return { boxes, lines: [], dots: [], cageSums: {} };
+}
+
+function buildWindokuOverlay() {
+  return boxOverlay([[1, 1], [1, 5], [5, 1], [5, 5]]);
+}
+
+function buildHyperOverlay() {
+  return boxOverlay([[3, 1], [1, 3], [5, 3], [3, 5]]);
+}
+
+function centerPoint(row, col) {
+  return {
+    x: ((col + 0.5) / 9) * 100,
+    y: ((row + 0.5) / 9) * 100,
+  };
+}
+
+function buildThermoOverlay(rules) {
+  const meta = Extra.normalizeMetaConstraints('thermo', rules.metaConstraints);
+  const lines = [];
+  const dots = [];
+  for (const constraint of meta) {
+    const cells = constraint.cells.map((cell) => centerPoint(cell.row, cell.column));
+    if (!cells.length) continue;
+    const bulb = cells[0];
+    const size = (0.38 / 9) * 100;
+    dots.push({
+      kind: 'thermo',
+      style: {
+        left: `${bulb.x}%`,
+        top: `${bulb.y}%`,
+        width: `${size}%`,
+        height: `${size}%`,
+      },
+    });
+    for (let index = 1; index < cells.length; index += 1) {
+      const from = cells[index - 1];
+      const to = cells[index];
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const length = Math.sqrt(dx * dx + dy * dy);
+      const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+      lines.push({
+        kind: 'thermo',
+        className: 'is-thermo',
+        style: {
+          left: `${from.x}%`,
+          top: `${from.y}%`,
+          width: `${length}%`,
+          height: '3rpx',
+          transform: `rotate(${angle}deg)`,
+          'transform-origin': '0 50%',
+        },
+      });
+    }
+  }
+  return { boxes: [], lines, dots, cageSums: {} };
 }
 
 function buildConsecutiveOverlay(rules) {
@@ -143,8 +201,10 @@ export function buildVariantOverlay(rules) {
     return { boxes: [], lines: [], dots: [], cageSums: {} };
   }
   if (rules.variant === 'windoku') return buildWindokuOverlay();
+  if (rules.variant === 'hyper') return buildHyperOverlay();
   if (rules.variant === 'jigsaw') return buildJigsawOverlay(Variants.JIGSAW_REGION_MAP);
   if (rules.variant === 'consecutive') return buildConsecutiveOverlay(rules);
   if (rules.variant === 'killer') return buildKillerOverlay(rules);
+  if (rules.variant === 'thermo') return buildThermoOverlay(rules);
   return { boxes: [], lines: [], dots: [], cageSums: {} };
 }

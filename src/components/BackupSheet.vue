@@ -17,50 +17,142 @@
       <text class="backup-title">导出全部数据</text>
       <text class="backup-copy">包含当前对局、题库、战绩、每日进度和偏好设置，文件格式为 JSON。</text>
       <view class="backup-actions">
-        <view v-if="canDownload" class="backup-button" hover-class="is-pressed" @tap="$emit('export', 'download')">下载备份文件</view>
+        <view v-if="fileExportSupported" class="backup-button" hover-class="is-pressed" @tap="$emit('export', 'file')">{{ fileExportLabel }}</view>
         <view class="backup-secondary" hover-class="is-pressed" @tap="$emit('export', 'copy')">复制备份 JSON</view>
       </view>
     </view>
 
     <view class="backup-section">
-      <view class="backup-title-row">
-        <text class="backup-title">恢复备份</text>
-        <text class="backup-paste" hover-class="is-pressed" @tap="pasteText">粘贴</text>
+      <text class="backup-title">恢复前安全快照</text>
+      <text v-if="safety" class="backup-copy">
+        最近快照：{{ safety.exportedLabel }}。题库 {{ safety.summary.libraryCount }} 局、完成 {{ safety.summary.solved }} 局、每日 {{ safety.summary.dailyCount }} 天。
+      </text>
+      <text v-else class="backup-copy">每次恢复备份前会自动保存当前数据，误恢复时可以再回到这里找回。</text>
+      <text v-if="safety && safety.summary.hasGame" class="backup-copy">快照中包含当前对局；如需完整保留，请直接使用“恢复安全快照”。</text>
+      <view
+        v-if="safety"
+        class="backup-secondary safety-restore-button"
+        hover-class="is-pressed"
+        @tap="$emit('restore-safety')"
+      >恢复安全快照</view>
+    </view>
+
+    <view class="backup-section">
+      <text class="backup-title">恢复备份</text>
+      <text class="backup-warning">{{ warningText }}</text>
+
+      <view class="backup-file-row">
+        <view
+          v-if="fileImportSupported"
+          class="backup-file-button"
+          :class="{ 'is-disabled': fileBusy }"
+          hover-class="is-pressed"
+          @tap="chooseFile"
+        >{{ fileBusy ? '读取中…' : fileImportLabel }}</view>
+        <view class="backup-file-button" hover-class="is-pressed" @tap="pasteText">粘贴</view>
       </view>
-      <text class="backup-warning">恢复会用备份覆盖当前全部数据，且不能撤销。确定要恢复时再继续。</text>
+
+      <view class="restore-scope-row">
+        <view
+          v-for="item in scopes"
+          :key="item.key"
+          class="restore-scope"
+          :class="{ 'is-active': scope === item.key }"
+          hover-class="is-pressed"
+          @tap="scope = item.key"
+        >{{ item.label }}</view>
+      </view>
+
       <textarea
         v-model="restoreText"
         class="backup-textarea"
         :maxlength="-1"
-        placeholder="粘贴导出的完整备份 JSON"
+        placeholder="粘贴或选择导出的完整备份 JSON"
         auto-height
       />
       <view
         class="backup-button"
-        :class="{ 'is-disabled': !restoreText.trim() }"
+        :class="{ 'is-disabled': !restoreText.trim() || fileBusy }"
         hover-class="is-pressed"
         @tap="submitRestore"
-      >恢复备份</view>
+      >{{ restoreButtonLabel }}</view>
     </view>
   </BottomSheet>
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import BottomSheet from './BottomSheet.vue';
+import {
+  backupFileExportLabel,
+  backupFileExportSupported,
+  backupFileImportLabel,
+  backupFileImportSupported,
+  chooseBackupFileText,
+} from '../platform/file-transfer.js';
 
 const props = defineProps({
   visible: Boolean,
   summary: { type: Array, default: () => [] },
-  canDownload: Boolean,
+  safety: { type: Object, default: null },
 });
 
-const emit = defineEmits(['close', 'export', 'restore']);
+const emit = defineEmits(['close', 'export', 'restore', 'restore-safety']);
 const restoreText = ref('');
+const scope = ref('all');
+const fileBusy = ref(false);
+const fileImportSupported = backupFileImportSupported;
+const fileExportSupported = backupFileExportSupported;
+const fileImportLabel = backupFileImportLabel;
+const fileExportLabel = backupFileExportLabel;
+const scopes = [
+  { key: 'all', label: '全部数据' },
+  { key: 'library', label: '仅题库' },
+  { key: 'stats', label: '仅战绩' },
+];
+
+const warningText = computed(() => {
+  if (scope.value === 'library') return '只恢复题库，当前对局、战绩和偏好保持不变。';
+  if (scope.value === 'stats') return '只恢复战绩与每日进度，当前对局、题库和偏好保持不变。';
+  return '恢复会用备份覆盖当前全部数据，且不能撤销；恢复前会自动保存一份安全快照。';
+});
+
+const restoreButtonLabel = computed(() => {
+  if (scope.value === 'library') return '恢复题库';
+  if (scope.value === 'stats') return '恢复战绩与每日进度';
+  return '恢复全部数据';
+});
 
 watch(() => props.visible, (visible) => {
-  if (visible) restoreText.value = '';
+  if (!visible) return;
+  restoreText.value = '';
+  scope.value = 'all';
+  fileBusy.value = false;
 });
+
+function showFileMessage(message) {
+  try {
+    uni.showToast({ title: message, icon: 'none', duration: 2600 });
+  } catch (error) {
+    // Ignore toast failures.
+  }
+}
+
+async function chooseFile() {
+  if (fileBusy.value) return;
+  fileBusy.value = true;
+  try {
+    const file = await chooseBackupFileText();
+    restoreText.value = file.text;
+    showFileMessage(`已读取 ${file.name}，请确认恢复范围。`);
+  } catch (error) {
+    if (!error || !error.cancelled) {
+      showFileMessage((error && error.message) || '读取备份文件失败。');
+    }
+  } finally {
+    fileBusy.value = false;
+  }
+}
 
 function pasteText() {
   uni.getClipboardData({
@@ -68,15 +160,15 @@ function pasteText() {
       if (result && typeof result.data === 'string') restoreText.value = result.data;
     },
     fail: () => {
-      uni.showToast({ title: '没有读取到剪贴板内容。', icon: 'none' });
+      showFileMessage('没有读取到剪贴板内容。');
     },
   });
 }
 
 function submitRestore() {
   const text = restoreText.value.trim();
-  if (!text) return;
-  emit('restore', text);
+  if (!text || fileBusy.value) return;
+  emit('restore', { text, scope: scope.value });
 }
 </script>
 
@@ -116,23 +208,11 @@ function submitRestore() {
   background: var(--panel-soft);
 }
 
-.backup-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .backup-title {
   display: block;
   color: var(--ink);
   font-size: 25rpx;
   font-weight: 800;
-}
-
-.backup-paste {
-  color: var(--teal-deep);
-  font-size: 20rpx;
-  font-weight: 700;
 }
 
 .backup-copy,
@@ -156,7 +236,8 @@ function submitRestore() {
 }
 
 .backup-button,
-.backup-secondary {
+.backup-secondary,
+.backup-file-button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -170,20 +251,62 @@ function submitRestore() {
   background: var(--accent);
 }
 
-.backup-secondary {
+.backup-secondary,
+.backup-file-button {
   color: var(--ink-soft);
   border-color: var(--line);
   background: var(--panel-strong);
 }
 
-.backup-button.is-disabled {
+.safety-restore-button {
+  margin-top: 14rpx;
+}
+
+.backup-button.is-disabled,
+.backup-file-button.is-disabled {
   opacity: 0.36;
+}
+
+.backup-file-row {
+  display: flex;
+  gap: 10rpx;
+  margin-top: 14rpx;
+}
+
+.backup-file-button {
+  flex: 1;
+  min-height: 64rpx;
+  font-size: 20rpx;
+}
+
+.restore-scope-row {
+  display: flex;
+  gap: 8rpx;
+  margin-top: 14rpx;
+}
+
+.restore-scope {
+  flex: 1;
+  padding: 12rpx 8rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 12rpx;
+  color: var(--ink-soft);
+  font-size: 20rpx;
+  font-weight: 700;
+  text-align: center;
+  background: var(--panel-strong);
+}
+
+.restore-scope.is-active {
+  border-color: transparent;
+  color: #fffaf3;
+  background: var(--teal);
 }
 
 .backup-textarea {
   display: block;
   width: 100%;
-  min-height: 180rpx;
+  min-height: 160rpx;
   box-sizing: border-box;
   margin-top: 12rpx;
   padding: 14rpx;

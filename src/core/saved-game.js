@@ -48,6 +48,7 @@ export function createGameSavePayload(state) {
     clues: state.clues,
     targetClues: state.targetClues,
     customClues: Boolean(state.customClues),
+    noGuess: Boolean(state.noGuess),
     values: state.values.slice(),
     notes: state.notes.slice(),
     hints: state.hints,

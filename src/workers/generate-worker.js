@@ -1,9 +1,9 @@
-import * as Game from '../core/game-api.js';
+import { generatePuzzleWithRequirements } from '../core/logic-generator.js';
 
 self.onmessage = (event) => {
   const message = event.data || {};
   try {
-    const result = Game.generatePuzzle(message.request || {});
+    const result = generatePuzzleWithRequirements(message.request || {});
     self.postMessage({ id: message.id, result });
   } catch (error) {
     self.postMessage({

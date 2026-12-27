@@ -1,13 +1,26 @@
 <template>
   <view class="board-wrap">
-    <view class="board" :class="{ 'is-readonly': disabled }">
+    <view
+      class="board"
+      :class="{ 'is-readonly': disabled }"
+      role="grid"
+      aria-label="数独棋盘"
+      :aria-disabled="disabled ? 'true' : 'false'"
+      aria-rowcount="9"
+      aria-colcount="9"
+    >
       <view
         v-for="(value, index) in values"
         :key="index"
         class="cell"
         :class="[cellClasses[index], gridClass(index), { 'has-cage': cageSum(index) !== undefined }]"
         :hover-class="disabled ? 'none' : 'cell-tap'"
+        role="gridcell"
+        :tabindex="cellTabIndex(index)"
+        :aria-label="cellAriaLabel(index)"
+        :aria-selected="cellSelected(index) ? 'true' : 'false'"
         @tap="onCellTap(index)"
+        @keydown="onCellKeydown($event, index)"
       >
         <text v-if="cageSum(index) !== undefined" class="cage-sum">{{ cageSum(index) }}</text>
         <text v-if="value !== 0" class="value">{{ value }}</text>
@@ -39,7 +52,7 @@
           v-for="(dot, index) in overlay.dots"
           :key="`dot-${index}`"
           class="overlay-dot"
-          :class="dot.kind === 'black' ? 'is-black' : 'is-white'"
+          :class="`is-${dot.kind || 'white'}`"
           :style="dot.style"
         ></view>
       </view>
@@ -77,6 +90,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  active: {
+    type: Number,
+    default: -1,
+  },
 });
 
 const emit = defineEmits(['cell']);
@@ -85,6 +102,56 @@ const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 function onCellTap(index) {
   if (props.disabled) return;
   emit('cell', index);
+}
+
+function onCellKeydown(event, index) {
+  if (props.disabled) return;
+  if (event && (event.key === 'Enter' || event.key === ' ')) {
+    event.preventDefault();
+    emit('cell', index);
+  }
+}
+
+function cellClassTokens(index) {
+  return String((props.cellClasses || [])[index] || '').split(/\s+/).filter(Boolean);
+}
+
+function cellSelected(index) {
+  return cellClassTokens(index).includes('is-selected');
+}
+
+function cellTabIndex(index) {
+  if (props.disabled) return -1;
+  if (Number.isInteger(props.active) && props.active >= 0) return props.active === index ? 0 : -1;
+  return index === 0 ? 0 : -1;
+}
+
+function candidateDigits(index) {
+  const mask = Number(props.displayMasks[index] || 0);
+  const result = [];
+  for (let digit = 1; digit <= 9; digit += 1) {
+    if (mask & (1 << (digit - 1))) result.push(digit);
+  }
+  return result;
+}
+
+function cellAriaLabel(index) {
+  const row = Math.floor(index / 9) + 1;
+  const col = (index % 9) + 1;
+  const value = Number(props.values[index] || 0);
+  const tokens = cellClassTokens(index);
+  const flags = [];
+  if (tokens.includes('is-conflict')) flags.push('冲突');
+  if (tokens.includes('is-wrong')) flags.push('错误');
+  if (cellSelected(index)) flags.push('已选中');
+  let state = '空白';
+  if (value) {
+    state = `${tokens.includes('is-given') ? '已知' : '已填'} ${value}`;
+  } else if (!props.disabled) {
+    const candidates = candidateDigits(index);
+    if (candidates.length) state = `空白，候选 ${candidates.join('、')}`;
+  }
+  return `第 ${row} 行第 ${col} 列，${state}${flags.length ? `，${flags.join('、')}` : ''}`;
 }
 
 function gridClass(index) {
@@ -146,10 +213,17 @@ function cageSum(index) {
   border-right: 1rpx solid var(--line-cell);
   border-bottom: 1rpx solid var(--line-cell);
   color: var(--ink);
+  outline: none;
   background-color: var(--cell-bg);
   font-family: Cambria, "Songti SC", "SimSun", Georgia, serif;
   line-height: 1;
   transition: background-color 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
+}
+
+.cell:focus-visible {
+  z-index: 2;
+  outline: 3rpx solid var(--accent);
+  outline-offset: -3rpx;
 }
 
 .cell.is-box-right {
@@ -342,6 +416,12 @@ function cageSum(index) {
   background-color: var(--accent);
 }
 
+.overlay-line.is-thermo {
+  border-radius: 999rpx;
+  background-color: var(--accent);
+  opacity: 0.45;
+}
+
 .overlay-dot {
   position: absolute;
   width: 17rpx;
@@ -357,6 +437,12 @@ function cageSum(index) {
 
 .overlay-dot.is-black {
   background-color: var(--dot-stroke);
+}
+
+.overlay-dot.is-thermo {
+  border: 4rpx solid var(--accent);
+  background-color: var(--accent-soft);
+  opacity: 0.35;
 }
 
 .board.is-readonly .cell {

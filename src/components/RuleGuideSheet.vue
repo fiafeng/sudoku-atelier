@@ -42,7 +42,7 @@
           <text class="guide-digit">{{ item.digit }}</text>
           <view class="guide-reasons">
             <text v-for="(reason, index) in item.reasons" :key="`${item.digit}-${reason.type}-${index}`" class="guide-reason">
-              {{ reason.label }}<text v-if="reason.cell">：{{ reason.cell }}={{ reason.value }}</text>
+              {{ reasonDisplay(reason) }}
             </text>
           </view>
         </view>
@@ -70,6 +70,12 @@ defineEmits(['close']);
 const ruleRefs = computed(() => ruleReference(props.rules || {}));
 const explanation = computed(() => explainCandidates(props.values, props.rules || {}, props.selected));
 const isVariant = computed(() => Boolean(props.rules && props.rules.variant));
+
+function reasonDisplay(reason) {
+  if (reason.text) return reason.text;
+  if (!reason.cell) return reason.label;
+  return `${reason.label}：${reason.cell}=${reason.value}`;
+}
 </script>
 
 <style scoped>

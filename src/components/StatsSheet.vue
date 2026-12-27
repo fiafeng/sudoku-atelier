@@ -29,7 +29,13 @@
           <text class="stat-value">{{ card.value }}</text>
         </view>
       </view>
+      <DailyCalendar :completed="stats.daily.completed" :today="today" />
       <text class="stats-note">每天完成当日一题会延续连击；挑战模式同样计入。{{ todayLabel }}</text>
+    </view>
+
+    <view class="stats-section">
+      <text class="stats-section-title">成就</text>
+      <AchievementsGrid :stats="stats" />
     </view>
 
     <view class="stats-section">
@@ -87,6 +93,8 @@
 <script setup>
 import { computed } from 'vue';
 import BottomSheet from './BottomSheet.vue';
+import DailyCalendar from './DailyCalendar.vue';
+import AchievementsGrid from './AchievementsGrid.vue';
 import * as Game from '../core/game-api.js';
 import { formatTime, ruleLabelForKey } from '../core/stats.js';
 

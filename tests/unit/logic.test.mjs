@@ -2,11 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import * as Game from '../../src/core/game-api.js';
-import { buildBackupDocument, parseBackupText, summarizeBackup, backupDownloadName } from '../../src/core/backup.js';
+import {
+  BACKUP_SCOPES,
+  buildBackupDocument,
+  parseBackupText,
+  summarizeBackup,
+  backupDownloadName,
+  encodeBackupArchive,
+  decodeBackupArchive,
+  scopeSummary,
+} from '../../src/core/backup.js';
 import { explainCandidates, manualFillEntries, ruleReference } from '../../src/core/rule-explain.js';
 import { createGameSavePayload } from '../../src/core/saved-game.js';
 import { dailyConfigForDate, formatTime, createEmptyStats, recordSolveStats } from '../../src/core/stats.js';
 import { buildShareUrl, parseShareUrl } from '../../src/core/transfer.js';
+import { buildMonthWeeks, dateKey, monthCompletionCount, shiftMonth, WEEKDAY_LABELS } from '../../src/core/calendar.js';
+import { buildAchievements } from '../../src/core/achievements.js';
+import { filterLibraryEntries, parseLibraryTagInput, sanitizeLibraryTags } from '../../src/core/library.js';
+import { buildVariantOverlay } from '../../src/core/overlay.js';
+import { buildShareCardSvg, buildQrDataUrl } from '../../src/core/share-card.js';
+import { buildWorksheetSvgPages } from '../../src/core/pdf-pages.js';
+import { generatePuzzleWithRequirements, isLogicOnlyPuzzle } from '../../src/core/logic-generator.js';
 
 function gameFromGenerated(generated) {
   return {
@@ -144,11 +160,82 @@ test('完整备份：构建、校验和恢复摘要', () => {
   });
   assert.equal(parsed.backup.data.prefs.darkMode, true);
   assert.equal(parsed.backup.data.library.entries[0].name, '测试题');
-  assert.match(backupDownloadName(new Date(2026, 0, 2, 3, 4)), /20260102-0304\.json$/);
+  assert.match(backupDownloadName(new Date(2026, 0, 2, 3, 4, 5)), /20260102-030405\.json$/);
 
   assert.match(parseBackupText('{"kind":"puzzle"}').error, /不是/);
   assert.match(parseBackupText('{bad json').error, /无法解析/);
   assert.equal(summarizeBackup({}).hasGame, false);
+
+  const encoded = encodeBackupArchive(backup);
+  const decoded = decodeBackupArchive(encoded);
+  assert.equal(decoded.error, undefined);
+  assert.deepEqual(decoded.backup.data.game.puzzle, backup.data.game.puzzle);
+  assert.equal(decoded.summary.libraryCount, 1);
+  assert.match(decodeBackupArchive('not-an-archive').error, /损坏|无法解析/);
+  assert.deepEqual(BACKUP_SCOPES, ['all', 'library', 'stats']);
+  assert.deepEqual(scopeSummary(backup.data, 'library'), { label: '题库', libraryCount: 1 });
+  assert.deepEqual(scopeSummary(backup.data, 'stats'), { label: '战绩与每日进度', solved: 1, dailyCount: 0 });
+});
+
+test('日历、成就与题库筛选逻辑', () => {
+  const completed = {
+    '2026-12-01': { time: 65, hints: 0, mistakes: 0, challenge: false },
+    '2026-12-27': { time: 130, hints: 1, mistakes: 2, challenge: true },
+  };
+  const weeks = buildMonthWeeks(2026, 12, completed, '2026-12-27');
+  assert.equal(WEEKDAY_LABELS.length, 7);
+  assert.equal(weeks[0][0].day, 0);
+  assert.equal(weeks[0][1].day, 1);
+  assert.equal(weeks[3][6].date, '2026-12-27');
+  assert.equal(weeks[3][6].isToday, true);
+  assert.equal(weeks[3][6].completed, true);
+  assert.equal(monthCompletionCount(2026, 12, completed), 2);
+  assert.equal(dateKey(2026, 1, 2), '2026-01-02');
+  assert.deepEqual(shiftMonth(2026, 12, 1), { year: 2027, month: 1 });
+  assert.deepEqual(shiftMonth(2026, 1, -1), { year: 2025, month: 12 });
+
+  const emptyAchievements = buildAchievements(createEmptyStats());
+  assert.equal(emptyAchievements.unlockedCount, 0);
+  const stats = createEmptyStats();
+  stats.totalSolved = 10;
+  stats.challengeSolved = 1;
+  stats.daily.longest = 3;
+  stats.daily.completed['2026-12-27'] = { time: 130, hints: 1, mistakes: 2, challenge: true };
+  stats.byDifficulty.beginner = { solved: 1, bestTime: 95, totalTime: 95, hints: 0, mistakes: 0, challengeSolved: 0 };
+  stats.byRules.standard = { solved: 10, bestTime: 95, totalTime: 900, hints: 0, mistakes: 0, challengeSolved: 1 };
+  const achievements = buildAchievements(stats);
+  const byId = Object.fromEntries(achievements.achievements.map((item) => [item.id, item]));
+  assert.equal(byId['first-solve'].unlocked, true);
+  assert.equal(byId['ten-solves'].unlocked, true);
+  assert.equal(byId['daily-streak-3'].unlocked, true);
+  assert.equal(byId['daily-streak-7'].unlocked, false);
+  assert.equal(byId['speed-two-minutes'].unlocked, true);
+  assert.equal(byId['variant-all'].target, Game.VARIANT_KEYS.length);
+  assert.equal(byId['rules-all'].target, Game.RULE_KEYS.length);
+  assert.equal(achievements.totalCount, 15);
+
+  assert.deepEqual(sanitizeLibraryTags([' #竞速 ', '竞速', '', '每日', 'a', 'b', 'c', 'd']), ['竞速', '每日', 'a', 'b', 'c']);
+  assert.deepEqual(parseLibraryTagInput('速度， 每日,速度'), ['速度', '每日']);
+  const entries = [
+    {
+      id: '1', name: '每日一题 2026-12-27', favorite: true, done: true,
+      tags: ['每日', '竞速'], difficultyKey: 'medium', difficultyLabel: '中等',
+      ruleKey: 'standard', ruleLabel: '标准数独', meta: '中等 · 标准数独',
+      logicKey: '1', logicLabel: '基础',
+    },
+    {
+      id: '2', name: '杀手练习', favorite: false, done: false,
+      tags: ['挑战'], difficultyKey: 'hard', difficultyLabel: '困难',
+      ruleKey: 'variant:killer', ruleLabel: '杀手数独', meta: '困难 · 杀手数独',
+      logicKey: '3', logicLabel: '高级',
+    },
+  ];
+  assert.deepEqual(filterLibraryEntries(entries, { search: '杀手' }).map((item) => item.id), ['2']);
+  assert.deepEqual(filterLibraryEntries(entries, { status: 'favorite' }).map((item) => item.id), ['1']);
+  assert.deepEqual(filterLibraryEntries(entries, { status: 'active' }).map((item) => item.id), ['2']);
+  assert.deepEqual(filterLibraryEntries(entries, { tag: '每日' }).map((item) => item.id), ['1']);
+  assert.deepEqual(filterLibraryEntries(entries, { difficulty: 'hard', rule: 'variant:killer' }).map((item) => item.id), ['2']);
+  assert.deepEqual(filterLibraryEntries(entries, { logic: '3' }).map((item) => item.id), ['2']);
 });
 
 test('统计与每日配置', () => {
@@ -178,4 +265,144 @@ test('统计与每日配置', () => {
   assert.equal(stats.totalSolved, 2);
   assert.equal(stats.daily.streak, 2);
   assert.equal(stats.daily.longest, 2);
+});
+
+test('温度计与超数独：生成、覆盖层、候选解释、分享', () => {
+  assert.ok(Game.VARIANT_KEYS.includes('thermo'));
+  assert.ok(Game.VARIANT_KEYS.includes('hyper'));
+  const thermo = Game.generatePuzzle({ rules: { variant: 'thermo' }, difficulty: 'medium' });
+  const hyper = Game.generatePuzzle({ rules: { variant: 'hyper' }, difficulty: 'medium' });
+
+  for (const generated of [thermo, hyper]) {
+    assert.equal(Game.isSolved(generated.solution, generated.rules), true);
+    assert.equal(Game.countSolutions(generated.puzzle, generated.rules, 2), 1);
+    assert.equal(Game.difficultyMeta(generated.difficulty).key, 'medium');
+    assert.equal(Game.isRuleCombinationValid(generated.rules), true);
+  }
+  assert.ok(thermo.rules.metaConstraints.length >= 2);
+  assert.ok(buildVariantOverlay(thermo.rules).lines.length > 0);
+  assert.ok(buildVariantOverlay(thermo.rules).dots.length > 0);
+  assert.equal(buildVariantOverlay(hyper.rules).boxes.length, 4);
+  assert.equal(Game.getCandidates(thermo.puzzle, thermo.rules).length, 81);
+
+  const thermoRules = Game.normalizeRules({
+    variant: 'thermo',
+    metaConstraints: [{
+      id: 't1',
+      kind: 'thermometer',
+      cells: [{ row: 0, column: 0 }, { row: 0, column: 1 }, { row: 0, column: 2 }],
+    }],
+  });
+  const values = new Array(81).fill(0);
+  values[0] = 5;
+  const thermoExplanation = explainCandidates(values, thermoRules, 1);
+  assert.equal(thermoExplanation.candidates.includes(4), false);
+  const thermoReason = thermoExplanation.eliminated.find((item) => item.digit === 4).reasons;
+  assert.ok(thermoReason.some((reason) => reason.type === 'thermo' && reason.cell === 'R1C1'));
+
+  const killerRules = Game.normalizeRules({
+    variant: 'killer',
+    metaConstraints: [{
+      id: 'c1',
+      kind: 'cage-sum',
+      sum: 3,
+      uniqueDigits: true,
+      cells: [{ row: 0, column: 0 }, { row: 0, column: 1 }],
+    }],
+  });
+  const killerExplanation = explainCandidates(new Array(81).fill(0), killerRules, 1);
+  assert.deepEqual(killerExplanation.candidates, [1, 2]);
+  assert.equal(killerExplanation.complete, true);
+  assert.ok(
+    killerExplanation.eliminated.find((item) => item.digit === 9).reasons
+      .some((reason) => reason.type === 'killer' && reason.text.includes('和 3')),
+  );
+
+  const hyperRules = Game.normalizeRules({ variant: 'hyper' });
+  const hyperValues = new Array(81).fill(0);
+  hyperValues[14] = 4;
+  const hyperExplanation = explainCandidates(hyperValues, hyperRules, 30);
+  assert.ok(
+    hyperExplanation.eliminated.find((item) => item.digit === 4).reasons
+      .some((reason) => reason.type === 'window' && reason.cell === 'R2C6'),
+  );
+
+  for (const generated of [thermo, hyper]) {
+    const url = buildShareUrl(generated, 'https://example.com/sudoku/');
+    const parsed = parseShareUrl(url);
+    assert.equal(parsed.error, undefined);
+    assert.equal(parsed.game.rules.variant, generated.rules.variant);
+    assert.deepEqual(parsed.game.puzzle, generated.puzzle);
+    assert.equal(parsed.game.rules.metaConstraints.length, generated.rules.metaConstraints.length);
+  }
+});
+
+test('无需试探生成：补齐必要已知数后才允许纯逻辑完成', () => {
+  const generated = generatePuzzleWithRequirements({
+    rules: {},
+    difficulty: 'hard',
+    noGuess: true,
+  });
+  assert.equal(generated.noGuess, true);
+  assert.equal(isLogicOnlyPuzzle(generated.puzzle, generated.rules), true);
+  assert.ok(generated.clues >= generated.targetClues);
+  assert.equal(Game.countSolutions(generated.puzzle, generated.rules, 2), 1);
+
+  const thermo = generatePuzzleWithRequirements({
+    rules: { variant: 'thermo' },
+    difficulty: 'medium',
+    noGuess: true,
+  });
+  assert.equal(isLogicOnlyPuzzle(thermo.puzzle, thermo.rules), true);
+  assert.ok(thermo.clues >= thermo.targetClues);
+});
+
+test('微信小程序 Worker 入口与消息协议', async () => {
+  let handler = null;
+  const messages = [];
+  globalThis.worker = {
+    onMessage(callback) {
+      handler = callback;
+    },
+    postMessage(message) {
+      messages.push(message);
+    },
+  };
+  try {
+    await import('../../src/workers/generate-worker-mp.js');
+    assert.equal(typeof handler, 'function');
+    handler({ id: 'mp-1', request: { rules: {}, difficulty: 'easy' } });
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].id, 'mp-1');
+    assert.equal(messages[0].result.puzzle.length, 81);
+    assert.equal(messages[0].result.unique, true);
+
+    handler({ id: 'mp-2', request: { rules: { variant: 'not-a-variant' }, difficulty: 'easy' } });
+    assert.equal(messages.length, 2);
+    assert.equal(messages[1].id, 'mp-2');
+    assert.ok(messages[1].error);
+  } finally {
+    delete globalThis.worker;
+  }
+});
+
+test('分享卡与 PDF 页面：题面、二维码和答案页', () => {
+  const generated = Game.generatePuzzle({ rules: {}, difficulty: 'easy' });
+  const url = buildShareUrl({ ...generated, difficulty: 'easy' }, 'https://example.com/sudoku/');
+  const qr = buildQrDataUrl(url);
+  assert.match(qr, /^data:image\/gif;base64,/);
+  const card = buildShareCardSvg({ ...generated, difficulty: 'easy' }, url);
+  assert.match(card, /^<svg /);
+  assert.ok(card.includes('数独工坊'));
+  assert.ok(card.includes('标准数独'));
+  assert.ok(card.includes('扫码打开同一道题'));
+  assert.equal(card.includes('答案不会出现在图片中'), true);
+
+  const pages = buildWorksheetSvgPages([generated], true);
+  assert.equal(pages.length, 2);
+  assert.ok(pages[0].includes('数独工坊'));
+  assert.ok(pages[0].includes('标准数独'));
+  assert.ok(pages[1].includes('答案'));
+  assert.equal(pages[0].startsWith('<svg '), true);
+  assert.equal(buildWorksheetSvgPages([generated], false).length, 1);
 });

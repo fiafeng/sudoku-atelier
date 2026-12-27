@@ -31,6 +31,42 @@
       <view class="secondary-button export-action" hover-class="is-pressed" @tap="copyShareLink">复制分享链接</view>
     </view>
 
+    <view v-if="shareUrl" class="export-card share-card">
+      <view class="export-card-head">
+        <text class="export-card-title">二维码与题面图片</text>
+        <text class="export-card-hint">分享当前题目</text>
+      </view>
+      <view class="share-card-body">
+        <image
+          v-if="shareCardImageUrl"
+          class="share-card-image"
+          :src="shareCardImageUrl"
+          mode="widthFix"
+          :show-menu-by-longpress="true"
+        />
+        <view v-else class="share-card-placeholder">
+          <text>{{ shareImageBusy ? '生成图片中…' : '暂未生成图片' }}</text>
+        </view>
+        <view class="share-card-side">
+          <image v-if="qrDataUrl" class="share-card-qr" :src="qrDataUrl" mode="aspectFit" />
+          <text v-if="qrDataUrl" class="share-card-caption">扫码打开同一题</text>
+          <view
+            class="secondary-button share-card-action"
+            :class="{ 'is-disabled': shareImageBusy }"
+            hover-class="is-pressed"
+            @tap="saveShareImage"
+          >{{ shareImageBusy ? '生成图片中…' : shareImageLabel }}</view>
+          <!-- #ifndef MP-WEIXIN -->
+          <view class="secondary-button share-card-action" hover-class="is-pressed" @tap="shareNative">系统分享</view>
+          <!-- #endif -->
+          <!-- #ifdef MP-WEIXIN -->
+          <button class="secondary-button share-card-action native-share-button" open-type="share">分享给微信好友</button>
+          <!-- #endif -->
+        </view>
+      </view>
+      <text class="export-note">图片包含题面和规则，不包含答案；H5 可保存 PNG/SVG，App / 小程序可预览或使用系统分享。</text>
+    </view>
+
     <view class="print-set">
       <view class="export-card-head">
         <text class="export-card-title">打印题目集</text>
@@ -52,9 +88,16 @@
         hover-class="is-pressed"
         @tap="printSet"
       >{{ printBusy ? printStatus : '生成并打印题集' }}</view>
+      <view
+        v-if="canPrint"
+        class="secondary-button print-pdf-button"
+        :class="{ 'is-disabled': printBusy }"
+        hover-class="is-pressed"
+        @tap="exportPdfSet"
+      >{{ printBusy ? printStatus : '保存 PDF 题集' }}</view>
       <text class="export-note">{{ printSetNote }}</text>
-      <text class="export-note">每页一题，可附答案页；打印会调用浏览器打印，生成过程需要几秒。</text>
-      <text v-if="!canPrint" class="export-note">直接打印与题集打印目前只在 H5 版可用；App / 小程序可导出 JSON、复制题面或分享链接。</text>
+      <text class="export-note">每页一题，可附答案页；打印会调用浏览器打印，PDF 会在浏览器本地生成，生成过程需要几秒。</text>
+      <text v-if="!canPrint" class="export-note">直接打印、PDF 与题集打印目前只在 H5 版可用；App / 小程序可导出 JSON、复制题面或分享链接。</text>
     </view>
 
     <view class="export-card solution-card">
@@ -93,6 +136,16 @@ import {
   printHtmlDocument,
   puzzleString,
 } from '../core/transfer.js';
+import { buildQrDataUrl, buildShareCardSvg, SHARE_CARD_SIZE } from '../core/share-card.js';
+import { buildWorksheetSvgPages } from '../core/pdf-pages.js';
+import { generatePuzzleWithRequirements } from '../core/logic-generator.js';
+import { downloadPdfFromSvgs } from '../platform/pdf-export.js';
+import {
+  downloadDataUrl,
+  shareImageCanSave,
+  svgDataUrl,
+  svgToPngDataUrl,
+} from '../platform/share-image.js';
 
 const props = defineProps({
   visible: Boolean,
@@ -110,6 +163,9 @@ const printCount = ref('4');
 const includeAnswers = ref(true);
 const printBusy = ref(false);
 const printStatus = ref('');
+const shareCardImageUrl = ref('');
+const shareImageBusy = ref(false);
+let shareImageSequence = 0;
 
 const rules = computed(() => Game.normalizeRules((props.game && props.game.rules) || {}));
 const modeTitle = computed(() => Game.getModeTitle(rules.value));
@@ -131,6 +187,12 @@ const solutionText = computed(() => (props.game ? props.game.solution.join('') :
 const shareUrl = computed(() => (
   props.game ? buildShareUrl(props.game, props.shareBaseUrl) : ''
 ));
+const shareTitle = computed(() => `${modeTitle.value} · ${difficultyLabel.value} · 数独工坊`);
+const qrDataUrl = computed(() => (shareUrl.value ? buildQrDataUrl(shareUrl.value) : ''));
+const shareCardSvg = computed(() => (
+  props.game && shareUrl.value ? buildShareCardSvg(props.game, shareUrl.value) : ''
+));
+const shareImageLabel = computed(() => (shareImageCanSave ? '保存题面图片' : '预览题面图片'));
 
 const generatorRules = computed(() => Game.normalizeRules(props.generator && props.generator.rules ? props.generator.rules : {}));
 const generatorDifficulty = computed(() => {
@@ -143,14 +205,24 @@ const printSetNote = computed(() => {
   const custom = props.generator && props.generator.customClues && Number.isInteger(props.generator.targetClues)
     ? ` · 自定义 ${props.generator.targetClues} 个已知数`
     : '';
-  return `当前生成器：${generatorModeTitle.value} · ${generatorDifficultyLabel.value}${custom}`;
+  const logic = props.generator && props.generator.noGuess ? ' · 纯逻辑' : '';
+  return `当前生成器：${generatorModeTitle.value} · ${generatorDifficultyLabel.value}${custom}${logic}`;
 });
 
 watch(() => props.visible, (visible) => {
-  if (!visible) return;
+  if (!visible) {
+    shareImageSequence += 1;
+    shareCardImageUrl.value = '';
+    return;
+  }
   showSolution.value = false;
   printBusy.value = false;
   printStatus.value = '';
+  refreshShareCardImage();
+});
+
+watch(shareCardSvg, () => {
+  if (props.visible) refreshShareCardImage();
 });
 
 function toast(title, duration = 2200) {
@@ -173,6 +245,93 @@ function copy(text, label) {
 function copyShareLink() {
   if (!shareUrl.value) return;
   copy(shareUrl.value, '分享链接');
+}
+
+async function refreshShareCardImage() {
+  const svg = shareCardSvg.value;
+  const sequence = shareImageSequence + 1;
+  shareImageSequence = sequence;
+  if (!svg) {
+    shareCardImageUrl.value = '';
+    shareImageBusy.value = false;
+    return;
+  }
+  if (!shareImageCanSave) {
+    shareCardImageUrl.value = svgDataUrl(svg);
+    shareImageBusy.value = false;
+    return;
+  }
+  shareImageBusy.value = true;
+  try {
+    const png = await svgToPngDataUrl(svg, SHARE_CARD_SIZE.width, SHARE_CARD_SIZE.height);
+    if (sequence === shareImageSequence) {
+      shareCardImageUrl.value = png || svgDataUrl(svg);
+    }
+  } catch (error) {
+    if (sequence === shareImageSequence) shareCardImageUrl.value = svgDataUrl(svg);
+  } finally {
+    if (sequence === shareImageSequence) shareImageBusy.value = false;
+  }
+}
+
+async function saveShareImage() {
+  if (!shareCardImageUrl.value || (shareImageCanSave && !shareCardImageUrl.value.startsWith('data:image/png'))) {
+    await refreshShareCardImage();
+  }
+  const image = shareCardImageUrl.value;
+  if (!image) {
+    toast('题面图片还没有生成。');
+    return;
+  }
+  // #ifdef H5
+  const isPng = image.startsWith('data:image/png');
+  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+  const filename = `sudoku-atelier-${stamp}.${isPng ? 'png' : 'svg'}`;
+  if (downloadDataUrl(filename, image)) {
+    toast('题面图片已保存。');
+    return;
+  }
+  // #endif
+  try {
+    uni.previewImage({
+      urls: [image],
+      current: image,
+      fail: () => toast('请长按题面图片保存。'),
+    });
+  } catch (error) {
+    toast('请长按题面图片保存。');
+  }
+}
+
+function shareNative() {
+  if (!shareUrl.value) return;
+  // #ifdef H5
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    navigator.share({
+      title: shareTitle.value,
+      text: '数独工坊：来挑战这道数独',
+      url: shareUrl.value,
+    }).catch((error) => {
+      if (!error || error.name !== 'AbortError') copyShareLink();
+    });
+    return;
+  }
+  // #endif
+  // #ifdef APP-PLUS
+  try {
+    uni.shareWithSystem({
+      type: 'text',
+      summary: `${shareTitle.value} ${shareUrl.value}`,
+      href: shareUrl.value,
+      success: () => toast('已打开系统分享。'),
+      fail: () => copyShareLink(),
+    });
+    return;
+  } catch (error) {
+    // Fall through to copying the link.
+  }
+  // #endif
+  copyShareLink();
 }
 
 function downloadJson() {
@@ -222,34 +381,45 @@ function yieldToUi() {
   return new Promise((resolve) => setTimeout(resolve, 30));
 }
 
+function requestedPrintCount() {
+  const raw = Number(printCount.value);
+  const count = Number.isFinite(raw) ? Math.min(10, Math.max(1, Math.round(raw))) : 4;
+  printCount.value = String(count);
+  return count;
+}
+
+async function generateSetResults(count) {
+  const results = [];
+  for (let index = 0; index < count; index += 1) {
+    printStatus.value = `生成中 ${index + 1}/${count}`;
+    await yieldToUi();
+    const options = {
+      rules: generatorRules.value,
+      difficulty: generatorDifficulty.value,
+    };
+    if (props.generator && props.generator.customClues && Number.isInteger(props.generator.targetClues)) {
+      options.targetClues = props.generator.targetClues;
+    }
+    if (props.generator && props.generator.noGuess) options.noGuess = true;
+    const result = generatePuzzleWithRequirements(options);
+    results.push(result);
+    await yieldToUi();
+  }
+  return results;
+}
+
 async function printSet() {
   if (printBusy.value) return;
   if (!props.canPrint) {
     toast('题集打印目前仅在 H5 版可用。', 2600);
     return;
   }
-  const raw = Number(printCount.value);
-  const count = Number.isFinite(raw) ? Math.min(10, Math.max(1, Math.round(raw))) : 4;
-  printCount.value = String(count);
+  const count = requestedPrintCount();
   printBusy.value = true;
   printStatus.value = '准备生成…';
   await yieldToUi();
   try {
-    const results = [];
-    for (let index = 0; index < count; index += 1) {
-      printStatus.value = `生成中 ${index + 1}/${count}`;
-      await yieldToUi();
-      const options = {
-        rules: generatorRules.value,
-        difficulty: generatorDifficulty.value,
-      };
-      if (props.generator && props.generator.customClues && Number.isInteger(props.generator.targetClues)) {
-        options.targetClues = props.generator.targetClues;
-      }
-      const result = Game.generatePuzzle(options);
-      results.push(result);
-      await yieldToUi();
-    }
+    const results = await generateSetResults(count);
     const html = buildPrintableHtml({ results, includeAnswers: includeAnswers.value });
     if (printHtmlDocument(html)) {
       toast('题集已生成');
@@ -258,6 +428,31 @@ async function printSet() {
     }
   } catch (error) {
     toast((error && error.message) || '题集生成失败，请稍后重试。', 3200);
+  } finally {
+    printBusy.value = false;
+    printStatus.value = '';
+  }
+}
+
+async function exportPdfSet() {
+  if (printBusy.value) return;
+  if (!props.canPrint) {
+    toast('PDF 题集目前仅在 H5 版可用。', 2600);
+    return;
+  }
+  const count = requestedPrintCount();
+  printBusy.value = true;
+  printStatus.value = '准备生成 PDF…';
+  await yieldToUi();
+  try {
+    const results = await generateSetResults(count);
+    printStatus.value = '正在排版 PDF…';
+    const pages = buildWorksheetSvgPages(results, includeAnswers.value);
+    const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+    await downloadPdfFromSvgs(pages, `sudoku-atelier-set-${stamp}.pdf`);
+    toast('PDF 题集已保存。');
+  } catch (error) {
+    toast((error && error.message) || 'PDF 文件生成失败，请稍后重试。', 3600);
   } finally {
     printBusy.value = false;
     printStatus.value = '';
@@ -341,6 +536,74 @@ async function printSet() {
   margin-top: 0;
   padding: 0 10rpx;
   text-align: center;
+}
+
+.share-card-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+}
+
+.share-card-image {
+  width: 56%;
+  border: 1rpx solid var(--line);
+  border-radius: 12rpx;
+  background: #fffdf8;
+}
+
+.share-card-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56%;
+  min-height: 260rpx;
+  padding: 16rpx;
+  border: 1rpx dashed var(--line-strong);
+  border-radius: 12rpx;
+  color: var(--muted);
+  font-size: 19rpx;
+  text-align: center;
+  background: var(--panel-strong);
+}
+
+.share-card-side {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.share-card-qr {
+  width: 100%;
+  height: 210rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 12rpx;
+  background: #fffdf8;
+}
+
+.share-card-caption {
+  color: var(--muted);
+  font-size: 18rpx;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.share-card-action {
+  min-height: 60rpx;
+  margin-top: 0;
+  padding: 0 8rpx;
+  font-size: 20rpx;
+}
+
+button.native-share-button {
+  width: 100%;
+  margin: 0;
+  line-height: 1.2;
+}
+
+button.native-share-button::after {
+  border: 0;
 }
 
 .print-set {

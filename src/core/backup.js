@@ -1,9 +1,11 @@
+import LZString from 'lz-string';
 import { normalizeStats } from './stats.js';
 import { validateSavedGame } from './saved-game.js';
 
 export const BACKUP_APP = 'sudoku-atelier';
 export const BACKUP_KIND = 'backup';
 export const BACKUP_VERSION = 1;
+export const BACKUP_SCOPES = Object.freeze(['all', 'library', 'stats']);
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -116,8 +118,43 @@ export function parseBackupText(text) {
   return { backup, summary: summarizeBackup(backup.data) };
 }
 
+export function encodeBackupArchive(document) {
+  return LZString.compressToBase64(JSON.stringify(document));
+}
+
+export function decodeBackupArchive(encoded) {
+  if (typeof encoded !== 'string' || !encoded) {
+    return { error: '没有找到安全快照。' };
+  }
+  let text = '';
+  try {
+    text = LZString.decompressFromBase64(encoded);
+  } catch (error) {
+    text = '';
+  }
+  if (!text) return { error: '安全快照已损坏。' };
+  return parseBackupText(text);
+}
+
+export function scopeSummary(data, scope) {
+  const summary = summarizeBackup(data);
+  if (scope === 'library') {
+    return { label: '题库', libraryCount: summary.libraryCount };
+  }
+  if (scope === 'stats') {
+    return { label: '战绩与每日进度', solved: summary.solved, dailyCount: summary.dailyCount };
+  }
+  return {
+    label: '全部数据',
+    hasGame: summary.hasGame,
+    libraryCount: summary.libraryCount,
+    solved: summary.solved,
+    dailyCount: summary.dailyCount,
+  };
+}
+
 export function backupDownloadName(date) {
   const pad = (value) => String(value).padStart(2, '0');
   const now = date || new Date();
-  return `sudoku-atelier-backup-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.json`;
+  return `sudoku-atelier-backup-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.json`;
 }

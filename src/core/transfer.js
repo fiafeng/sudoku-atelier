@@ -369,7 +369,7 @@ export function buildPrintableHtml(payload) {
       layers += `<div class="print-line ${line.className}" style="${styleFromOverlay(line.style)}"></div>`;
     }
     for (const dot of overlay.dots || []) {
-      layers += `<div class="print-dot ${dot.kind === 'black' ? 'is-black' : 'is-white'}" style="${styleFromOverlay(dot.style)}"></div>`;
+      layers += `<div class="print-dot is-${dot.kind || 'white'}" style="${styleFromOverlay(dot.style)}"></div>`;
     }
     return `<div class="print-board${answer ? ' print-answer-board' : ''}">
       <div class="print-grid">${cells}</div>
@@ -443,9 +443,11 @@ body { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif
 .print-window { position: absolute; border: 1.5px dashed #1e7267; }
 .print-line { position: absolute; background: #172024; }
 .print-line.is-cage { background: #a43f2a; }
+.print-line.is-thermo { opacity: .45; border-radius: 999px; background: #a43f2a; }
 .print-dot { position: absolute; width: 3.2mm; height: 3.2mm; border-radius: 50%; transform: translate(-50%, -50%); }
 .print-dot.is-white { border: 1.5px solid #172024; background: #fff7ea; }
 .print-dot.is-black { background: #172024; }
+.print-dot.is-thermo { border: 1.5px solid #a43f2a; background: #f2d7ca; opacity: .35; }
 .print-footer { margin-top: 6mm; font-size: 11px; color: #4e5a61; letter-spacing: .5px; }
 .print-answer-page .print-header { margin-bottom: 6mm; }
 @media print { .print-page { margin: 0; } }

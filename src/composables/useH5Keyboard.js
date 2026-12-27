@@ -57,6 +57,11 @@ export function useH5Keyboard(options) {
       opts.onToggleNotes && opts.onToggleNotes();
       return;
     }
+    if (key === '?') {
+      event.preventDefault();
+      opts.onShortcuts && opts.onShortcuts();
+      return;
+    }
     const step = ARROW_STEPS[key];
     if (step) {
       event.preventDefault();

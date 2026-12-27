@@ -1,15 +1,17 @@
 {
   "name": "sudoku-atelier-uniapp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "数独工坊 uni-app 版：标准数独、特殊规则与窗口/锯齿/连续/杀手专项玩法",
+  "description": "数独工坊 uni-app 版：标准数独、特殊规则与窗口/锯齿/连续/杀手/温度计/超数独专项玩法",
   "scripts": {
     "dev:h5": "uni",
-    "build:h5": "uni build && node scripts/build-pwa.mjs",
+    "build:h5": "node scripts/version.mjs check && uni build && node scripts/build-pwa.mjs",
     "dev:mp-weixin": "uni -p mp-weixin",
-    "build:mp-weixin": "uni build -p mp-weixin",
+    "build:mp-weixin": "node scripts/version.mjs check && uni build -p mp-weixin && node scripts/build-worker-mp.mjs",
     "dev:app": "uni -p app",
-    "build:app": "uni build -p app",
+    "build:app": "node scripts/version.mjs check && uni build -p app",
+    "version:check": "node scripts/version.mjs check",
+    "version:sync": "node scripts/version.mjs sync",
     "sync:core": "node scripts/sync-core.mjs",
     "test:unit": "node --experimental-default-type=module --test tests/unit/logic.test.mjs",
     "test:h5": "python tests/h5-smoke.py",
@@ -21,13 +23,16 @@
     "@dcloudio/uni-components": "3.0.0-alpha-5040120261221001",
     "@dcloudio/uni-h5": "3.0.0-alpha-5040120261221001",
     "@dcloudio/uni-mp-weixin": "3.0.0-alpha-5040120261221001",
+    "jspdf": "^4.2.1",
     "lz-string": "^1.5.0",
+    "qrcode-generator": "^2.0.4",
     "vue": "3.4.21",
     "vue-i18n": "^9.1.9"
   },
   "devDependencies": {
     "@dcloudio/types": "3.4.31",
     "@dcloudio/vite-plugin-uni": "3.0.0-alpha-5040120261221001",
+    "esbuild": "^0.20.2",
     "vite": "5.2.8"
   }
 }
