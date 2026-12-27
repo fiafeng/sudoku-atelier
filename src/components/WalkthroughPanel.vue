@@ -10,6 +10,7 @@
         <view class="wt-close" hover-class="is-pressed" @tap="close">×</view>
       </view>
       <text class="wt-context">{{ context }}</text>
+      <text v-if="manualNote" class="wt-manual-note">青色数字为手动填写：{{ manualNote }}</text>
       <view class="wt-source-row">
         <view
           class="wt-source"
@@ -114,6 +115,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import SudokuBoard from './SudokuBoard.vue';
 import * as Game from '../core/game-api.js';
+import { manualFillEntries } from '../core/rule-explain.js';
 
 const props = defineProps({
   visible: Boolean,
@@ -206,6 +208,19 @@ const sourceWarning = computed(() => {
   return !source.available && /不符/.test(source.reason || '');
 });
 
+const manualEntries = computed(() => {
+  const walkthrough = props.walkthrough;
+  if (!walkthrough || walkthrough.sourceMode !== 'current') return [];
+  return manualFillEntries(walkthrough.initial, walkthrough.givens);
+});
+const manualIndexes = computed(() => new Set(manualEntries.value.map((entry) => entry.index)));
+const manualNote = computed(() => {
+  if (!manualEntries.value.length) return '';
+  const listed = manualEntries.value.slice(0, 5).map((entry) => `${Game.cellName(entry.index)}=${entry.value}`);
+  const rest = manualEntries.value.length - listed.length;
+  return `${listed.join('、')}${rest > 0 ? ` 等 ${manualEntries.value.length} 格` : ''}`;
+});
+
 const boardValues = computed(() => {
   if (!props.walkthrough) return new Array(81).fill(0);
   if (atEnd.value) return props.walkthrough.finalValues || props.walkthrough.board || new Array(81).fill(0);
@@ -272,6 +287,7 @@ const cellClasses = computed(() => {
     const parts = [];
     if (givens[i]) parts.push('is-given');
     else if (values[i] !== 0) parts.push('is-user');
+    if (manualIndexes.value.has(i)) parts.push('is-manual');
     if (!atEnd.value) {
       if (marks.value.unit.has(i)) parts.push('is-step-unit');
       if (marks.value.target.has(i)) parts.push('is-step-target');
@@ -477,6 +493,15 @@ onBeforeUnmount(stopAuto);
   color: var(--muted);
   font-size: 22rpx;
   line-height: 1.5;
+}
+
+.wt-manual-note {
+  display: block;
+  margin-top: 5rpx;
+  color: var(--accent-deep);
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1.45;
 }
 
 .wt-source-row {

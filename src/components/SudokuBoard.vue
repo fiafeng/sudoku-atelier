@@ -232,6 +232,20 @@ function cageSum(index) {
   font-weight: 650;
 }
 
+.cell.is-manual::after {
+  content: '';
+  position: absolute;
+  top: 4rpx;
+  left: 4rpx;
+  z-index: 2;
+  width: 9rpx;
+  height: 9rpx;
+  border-radius: 50%;
+  background: var(--teal);
+  opacity: 0.9;
+  pointer-events: none;
+}
+
 .cell.is-wrong .value {
   color: var(--warning);
 }

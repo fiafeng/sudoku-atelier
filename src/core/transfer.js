@@ -1,3 +1,5 @@
+import LZString from 'lz-string';
+import { APP_VERSION } from '../config.js';
 import * as Game from './game-api.js';
 import { buildVariantOverlay } from './overlay.js';
 
@@ -119,7 +121,32 @@ function finalizeGameData(puzzle, rules, options) {
   };
 }
 
-function parseRulesFromParams(params) {
+function encodeMetaConstraints(metaConstraints) {
+  const json = JSON.stringify(metaConstraints || []);
+  return encodeURIComponent(LZString.compressToEncodedURIComponent(json));
+}
+
+function decodeMetaConstraints(rawMeta, version) {
+  if (!rawMeta) return [];
+  let json;
+  if (version === '2') {
+    json = LZString.decompressFromEncodedURIComponent(rawMeta);
+    if (!json) {
+      // 兼容手工拼接或旧工具生成的 v2 链接。
+      json = rawMeta;
+    }
+  } else {
+    json = rawMeta;
+  }
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function parseRulesFromParams(params, version) {
   const variant = params.get('va') || '';
   if (variant) {
     const definition = Game.VARIANT_DEFINITIONS[variant];
@@ -127,12 +154,8 @@ function parseRulesFromParams(params) {
     let metaConstraints = [];
     const rawMeta = params.get('m');
     if (rawMeta) {
-      try {
-        metaConstraints = JSON.parse(rawMeta);
-      } catch (error) {
-        return null;
-      }
-      if (!Array.isArray(metaConstraints)) return null;
+      metaConstraints = decodeMetaConstraints(rawMeta, version);
+      if (!metaConstraints) return null;
     }
     if (definition.hasMeta && metaConstraints.length === 0) return null;
     return Game.normalizeRules({ variant, metaConstraints });
@@ -189,11 +212,11 @@ export function parseShareUrl(text) {
   if (!params.has('p')) {
     return { error: '这个链接里没有找到可读取的题面参数。' };
   }
-  const version = params.get('v');
-  if (version && version !== '1') return { error: '分享链接版本不受支持。' };
+  const version = params.get('v') || '1';
+  if (version !== '1' && version !== '2') return { error: '分享链接版本不受支持。' };
   const parsedPuzzle = parsePuzzleString(params.get('p'));
   if (parsedPuzzle.error) return { error: parsedPuzzle.error };
-  const rules = parseRulesFromParams(params);
+  const rules = parseRulesFromParams(params, version);
   if (!rules) return { error: '分享链接中的规则组合无效。' };
   const solution = params.get('s') ? parseSolution(params.get('s')) : null;
   if (params.get('s') && !solution) return { error: '分享链接中的答案格式无效。' };
@@ -252,18 +275,18 @@ export function parseImportText(text, fallbackRules) {
 }
 
 export function buildShareUrl(game, baseUrl) {
-  if (!game || !game.puzzle || !game.solution) return '';
+  if (!game || !game.puzzle) return '';
   const base = String(baseUrl || '').replace(/[?#].*$/, '');
   const rules = Game.normalizeRules(game.rules || {});
   const parts = [
-    'v=1',
+    'v=2',
     `p=${puzzleString(game.puzzle)}`,
-    `s=${game.solution.join('')}`,
     `d=${encodeURIComponent(game.difficulty || 'custom')}`,
   ];
   if (rules.variant) {
     parts.push(`va=${encodeURIComponent(rules.variant)}`);
-    parts.push(`m=${encodeURIComponent(JSON.stringify(rules.metaConstraints || []))}`);
+    const meta = rules.metaConstraints || [];
+    if (meta.length) parts.push(`m=${encodeMetaConstraints(meta)}`);
   } else {
     const keys = Game.activeRuleKeys(rules);
     if (keys.length) parts.push(`r=${encodeURIComponent(keys.join(','))}`);
@@ -277,7 +300,7 @@ export function buildExportJson(game, extra) {
   const opts = extra || {};
   return JSON.stringify({
     generator: '数独工坊',
-    generatorVersion: '0.2.2',
+    generatorVersion: APP_VERSION,
     exportedAt: new Date().toISOString(),
     difficulty: game.difficulty,
     difficultyLabel: opts.difficultyLabel || game.difficulty,

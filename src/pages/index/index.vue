@@ -2,6 +2,7 @@
   <view class="page" :class="{ 'theme-dark': prefs.darkMode, 'theme-colorblind': prefs.colorBlind }">
     <view class="page-inner">
       <template v-if="state.hasGame">
+        <view class="game-layout">
         <view class="panel board-panel">
           <view class="hero">
             <view class="hero-copy">
@@ -93,6 +94,9 @@
               <view class="feature-button" hover-class="is-pressed" @tap="openExport">
                 <text class="feature-name">导出</text>
               </view>
+              <view class="feature-button" :class="{ 'is-active': sheets.rule }" hover-class="is-pressed" @tap="openRuleGuide">
+                <text class="feature-name">规则</text>
+              </view>
             </view>
           </view>
         </view>
@@ -168,6 +172,7 @@
           <view class="play-tip">
             <text>{{ playTipText }}</text>
           </view>
+        </view>
         </view>
       </template>
 
@@ -345,11 +350,15 @@
         <switch :checked="prefs.challengeMode" :color="switchColor" @change="onSettingChange('challengeMode', $event)" />
       </view>
       <view class="setting-divider"></view>
+      <view class="link-row" hover-class="is-pressed" @tap="openBackup">
+        <text>数据备份与恢复</text>
+        <text class="link-arrow">›</text>
+      </view>
       <view class="link-row" hover-class="is-pressed" @tap="openHelp">
         <text>玩法说明</text>
         <text class="link-arrow">›</text>
       </view>
-      <text class="version-note">uni-app 版本 0.2.2</text>
+      <text class="version-note">uni-app 版本 {{ appVersion }}</text>
     </BottomSheet>
 
     <BottomSheet
@@ -411,7 +420,7 @@
       </view>
       <view class="help-block">
         <text class="help-title">计时、题库与每日一题</text>
-        <text class="help-text">顶部的计时条显示用时；点“暂停”会停止计时并锁定棋盘，点棋盘上的“继续解题”恢复。</text>
+        <text class="help-text">标题右侧显示用时；点“暂停”会停止计时并锁定棋盘，点棋盘上的“继续解题”恢复。</text>
         <text class="help-text">有进度的对局会自动保存到题库，可收藏、重命名、删除或重新打开；每日一题每天按日期生成同一道题，完成后会延续连击记录。</text>
       </view>
       <view class="help-block">
@@ -424,8 +433,14 @@
         <text class="help-text">设置中的“色弱友好配色”会用蓝橙配色和纹理区分错误、冲突与选中状态。</text>
       </view>
       <view class="help-block">
-        <text class="help-title">逐步推理</text>
-        <text class="help-text">“系统标准解法”从原始题面开始；“当前确认盘面”使用当前已填且校验正确的数字继续推理。逻辑无法推进时会进入反证试探，并可以展开分支验证路径。</text>
+        <text class="help-title">逐步推理与手动填写</text>
+        <text class="help-text">“系统标准解法”从原始题面开始；“当前确认盘面”使用当前已填且校验正确的数字继续推理。逻辑无法推进时会进入反证试探，并可以展开分支验证路径。推理中手动填写的数字会在标题下方列出，并在棋盘上标记。</text>
+      </view>
+      <view class="help-block">
+        <text class="help-title">规则解释、备份与 H5 桌面</text>
+        <text class="help-text">棋盘下方的“规则”会列出当前玩法的规则，并解释选中空格中每个候选数为什么能被排除。规则面板只展开直接约束；杀手笼等组合约束由求解器传播。</text>
+        <text class="help-text">设置中的“数据备份与恢复”可导出题库、战绩、每日进度、偏好和当前对局。H5 可下载 JSON 或复制；其他平台可复制备份后粘贴恢复。恢复会覆盖当前数据。</text>
+        <text class="help-text">H5 宽屏支持键盘：方向键选格、1–9 填数、N 切换笔记、Backspace/Delete 擦除、Ctrl/Cmd+Z 撤销、Ctrl/Cmd+Shift+Z 或 Y 重做。H5 还可以从浏览器安装为应用，并在首次在线加载后离线使用。</text>
       </view>
     </BottomSheet>
 
@@ -470,6 +485,23 @@
       @close="sheets.export = false"
     />
 
+    <RuleGuideSheet
+      :visible="sheets.rule"
+      :rules="state.rules"
+      :values="state.values"
+      :selected="state.selected"
+      @close="sheets.rule = false"
+    />
+
+    <BackupSheet
+      :visible="sheets.backup"
+      :summary="backupSummary"
+      :can-download="canUseH5Files"
+      @close="sheets.backup = false"
+      @export="exportBackup"
+      @restore="restoreBackup"
+    />
+
     <WalkthroughPanel
       :visible="walkthroughVisible"
       :walkthrough="walkthrough"
@@ -503,13 +535,22 @@ import {
   normalizeStats,
   recordSolveStats,
 } from '../../core/stats.js';
-import { parseShareUrl } from '../../core/transfer.js';
+import { parseShareUrl, downloadTextFile } from '../../core/transfer.js';
+import { validateSavedGame, createGameSavePayload } from '../../core/saved-game.js';
+import { buildBackupDocument, parseBackupText, backupDownloadName } from '../../core/backup.js';
+import { SHARE_BASE_URL, APP_VERSION } from '../../config.js';
+import { useH5Keyboard } from '../../composables/useH5Keyboard.js';
+// #ifdef H5
+import { generatePuzzleAsync } from '../../core/generate-client.js';
+// #endif
 import SudokuBoard from '../../components/SudokuBoard.vue';
 import BottomSheet from '../../components/BottomSheet.vue';
 import StatsSheet from '../../components/StatsSheet.vue';
 import LibrarySheet from '../../components/LibrarySheet.vue';
 import ImportSheet from '../../components/ImportSheet.vue';
 import ExportSheet from '../../components/ExportSheet.vue';
+import RuleGuideSheet from '../../components/RuleGuideSheet.vue';
+import BackupSheet from '../../components/BackupSheet.vue';
 import WalkthroughPanel from '../../components/WalkthroughPanel.vue';
 
 const STORAGE_GAME = 'sudoku-uniapp:game:v1';
@@ -519,12 +560,14 @@ const STORAGE_LIBRARY = 'sudoku-uniapp:library:v1';
 const STORAGE_DAILY = 'sudoku-uniapp:daily:v1';
 const MAX_LIBRARY_ENTRIES = 200;
 const MAX_HISTORY = 80;
-const SHARE_BASE_URL = 'https://fiafeng.github.io/sudoku-atelier/';
 let canUseH5Print = false;
+let canUseH5Files = false;
 // #ifdef H5
 canUseH5Print = true;
+canUseH5Files = true;
 // #endif
 const CELL_COUNT = 81;
+const appVersion = APP_VERSION;
 const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const emptyMasks = () => new Array(CELL_COUNT).fill(0);
 
@@ -609,6 +652,8 @@ const sheets = reactive({
   library: false,
   import: false,
   export: false,
+  rule: false,
+  backup: false,
 });
 const generating = ref(false);
 const generationError = ref('');
@@ -621,6 +666,7 @@ const stats = reactive(createEmptyStats());
 const library = ref([]);
 const todayDate = ref(localDateString());
 let clockLast = Date.now();
+let restoringBackup = false;
 let timerHandle = null;
 let pageVisible = true;
 let lastTimerSaveAt = Date.now();
@@ -966,6 +1012,15 @@ const exportGenerator = computed(() => ({
   customClues: ui.customClues,
   targetClues: ui.customClues ? uiTargetClues.value : null,
 }));
+const backupSummary = computed(() => [
+  {
+    label: '当前对局',
+    value: state.hasGame ? `${modeTitle.value} · ${difficultyLabel.value}` : '无',
+  },
+  { label: '题库', value: `${library.value.length} 局` },
+  { label: '战绩', value: `完成 ${stats.totalSolved} 局` },
+  { label: '每日一题', value: `已完成 ${Object.keys(stats.daily.completed).length} 天` },
+]);
 
 /* ------------------------------------------------------------
    UI selection helpers
@@ -1095,6 +1150,7 @@ function toast(title, duration = 2200) {
 }
 
 function persistPrefs() {
+  if (restoringBackup) return;
   try {
     uni.setStorageSync(STORAGE_PREFS, { ...prefs });
   } catch (error) {
@@ -1147,56 +1203,12 @@ function isIntegerArray(value, length, min, max) {
     && value.every((item) => Number.isInteger(item) && item >= min && item <= max);
 }
 
-function validateSavedGame(data, options) {
-  const opts = options || {};
-  if (!data || typeof data !== 'object') return false;
-  if (!isIntegerArray(data.puzzle, CELL_COUNT, 0, 9)) return false;
-  if (!isIntegerArray(data.solution, CELL_COUNT, 1, 9)) return false;
-  if (!isIntegerArray(data.values, CELL_COUNT, 0, 9)) return false;
-  if (data.notes !== undefined && !isIntegerArray(data.notes, CELL_COUNT, 0, 511)) return false;
-  let rules;
-  try {
-    rules = Game.normalizeRules(data.rules || {});
-  } catch (error) {
-    return false;
-  }
-  if (!Game.isRuleCombinationValid(rules)) return false;
-  if (data.difficulty !== 'custom' && !Game.DIFFICULTIES[data.difficulty]) return false;
-  if (!Game.isSolved(data.solution, rules)) return false;
-  for (let index = 0; index < CELL_COUNT; index += 1) {
-    const clue = data.puzzle[index];
-    if (clue !== 0 && clue !== data.solution[index]) return false;
-    if (clue !== 0 && data.values[index] !== clue) return false;
-  }
-  if (!opts.skipUniqueness && Game.countSolutions(data.puzzle, rules, 2) !== 1) return false;
-  return true;
-}
-
 function buildGameSavePayload() {
-  return {
-    version: 1,
-    puzzle: state.puzzle.slice(),
-    solution: state.solution.slice(),
-    rules: Game.normalizeRules(state.rules),
-    dailyDate: state.dailyDate || null,
-    libraryId: state.libraryId || null,
-    difficulty: state.difficulty,
-    clues: state.clues,
-    targetClues: state.targetClues,
-    customClues: Boolean(state.customClues),
-    values: state.values.slice(),
-    notes: state.notes.slice(),
-    hints: state.hints,
-    mistakes: state.mistakes,
-    elapsed: Math.round(state.elapsed * 1000) / 1000,
-    paused: state.paused,
-    revealed: state.revealed,
-    solved: state.solved,
-    logicRating: state.logicRating,
-  };
+  return createGameSavePayload(state);
 }
 
 function saveGame(options) {
+  if (restoringBackup) return;
   if (!state.hasGame) {
     try {
       uni.removeStorageSync(STORAGE_GAME);
@@ -1359,6 +1371,7 @@ function loadStats() {
 }
 
 function saveStats() {
+  if (restoringBackup) return;
   try {
     uni.setStorageSync(STORAGE_STATS, { ...stats });
   } catch (error) {
@@ -1458,6 +1471,7 @@ function loadLibrary() {
 }
 
 function saveLibrary() {
+  if (restoringBackup) return;
   try {
     uni.setStorageSync(STORAGE_LIBRARY, {
       version: 1,
@@ -1563,6 +1577,8 @@ function closeSheets() {
   sheets.library = false;
   sheets.import = false;
   sheets.export = false;
+  sheets.rule = false;
+  sheets.backup = false;
 }
 
 function openGenerator() {
@@ -1579,6 +1595,17 @@ function openSettings() {
 function openHelp() {
   closeSheets();
   sheets.help = true;
+}
+
+function openRuleGuide() {
+  if (generating.value) return;
+  closeSheets();
+  sheets.rule = true;
+}
+
+function openBackup() {
+  closeSheets();
+  sheets.backup = true;
 }
 
 function togglePause() {
@@ -1616,6 +1643,114 @@ function openExport() {
   }
   closeSheets();
   sheets.export = true;
+}
+
+function readStorageValue(key) {
+  try {
+    return uni.getStorageSync(key);
+  } catch (error) {
+    return null;
+  }
+}
+
+function buildCurrentBackup() {
+  if (state.hasGame) saveGame();
+  persistPrefs();
+  saveStats();
+  saveLibrary();
+  return buildBackupDocument({
+    game: readStorageValue(STORAGE_GAME) || (state.hasGame ? buildGameSavePayload() : null),
+    prefs: readStorageValue(STORAGE_PREFS) || { ...prefs },
+    stats: readStorageValue(STORAGE_STATS) || { ...stats },
+    library: readStorageValue(STORAGE_LIBRARY) || { version: 1, entries: library.value },
+    daily: readStorageValue(STORAGE_DAILY) || null,
+  }, { appVersion: APP_VERSION });
+}
+
+function copyBackupJson(text) {
+  try {
+    uni.setClipboardData({
+      data: text,
+      success: () => toast('完整备份已复制到剪贴板。'),
+      fail: () => toast('备份复制失败。', 2600),
+    });
+  } catch (error) {
+    toast('备份复制失败。', 2600);
+  }
+}
+
+function exportBackup(mode) {
+  try {
+    const document = buildCurrentBackup();
+    const text = JSON.stringify(document, null, 2);
+    if (mode === 'download' && canUseH5Files) {
+      const downloaded = downloadTextFile(backupDownloadName(), text, 'application/json');
+      if (downloaded) {
+        toast('完整备份已下载。');
+        return;
+      }
+    }
+    copyBackupJson(text);
+  } catch (error) {
+    toast('生成备份失败，请检查存储空间。', 2800);
+  }
+}
+
+function applyBackupToStorage(backup) {
+  const data = backup.data || {};
+  if (data.game) uni.setStorageSync(STORAGE_GAME, data.game);
+  else uni.removeStorageSync(STORAGE_GAME);
+  uni.setStorageSync(STORAGE_PREFS, data.prefs || {});
+  uni.setStorageSync(STORAGE_STATS, data.stats || createEmptyStats());
+  uni.setStorageSync(STORAGE_LIBRARY, data.library || { version: 1, entries: [] });
+  if (data.daily) uni.setStorageSync(STORAGE_DAILY, data.daily);
+  else uni.removeStorageSync(STORAGE_DAILY);
+}
+
+function restoreBackup(text) {
+  const parsed = parseBackupText(text);
+  if (parsed.error) {
+    toast(parsed.error, 3000);
+    return;
+  }
+  const summary = parsed.summary || {};
+  const content = `将覆盖当前数据。备份包含：题库 ${summary.libraryCount || 0} 局、完成 ${summary.solved || 0} 局、每日 ${summary.dailyCount || 0} 天、当前${summary.hasGame ? '有' : '无'}对局。`;
+  try {
+    uni.showModal({
+      title: '恢复完整备份',
+      content,
+      confirmText: '覆盖恢复',
+      cancelText: '取消',
+      success: (result) => {
+        if (!result.confirm) return;
+        restoringBackup = true;
+        try {
+          applyBackupToStorage(parsed.backup);
+          sheets.backup = false;
+          toast('备份已恢复，正在重新载入数据。', 1800);
+          setTimeout(() => {
+            // #ifdef H5
+            window.location.reload();
+            // #endif
+            // #ifndef H5
+            uni.reLaunch({
+              url: '/pages/index/index',
+              fail: () => {
+                restoringBackup = false;
+                toast('备份已恢复，请手动重新进入应用以载入数据。', 2800);
+              },
+            });
+            // #endif
+          }, 120);
+        } catch (error) {
+          restoringBackup = false;
+          toast('恢复备份失败，请检查存储空间。', 3000);
+        }
+      },
+    });
+  } catch (error) {
+    toast('无法打开恢复确认窗口。', 3000);
+  }
 }
 
 function saveCurrentToLibrary() {
@@ -1787,6 +1922,15 @@ function applyResult(result, options) {
   persistPrefs();
 }
 
+function generateRequest(request) {
+  // #ifdef H5
+  return generatePuzzleAsync(request);
+  // #endif
+  // #ifndef H5
+  return Promise.resolve().then(() => Game.generatePuzzle(request));
+  // #endif
+}
+
 function runGeneration(rules, difficulty, options) {
   if (generating.value) return;
   const opts = options || {};
@@ -1806,39 +1950,34 @@ function runGeneration(rules, difficulty, options) {
   generationError.value = '';
   nextTick(() => {
     setTimeout(() => {
-      let result = null;
-      let error = null;
-      try {
-        const request = {
-          rules: normalizedRules,
-          difficulty,
-        };
-        if (Number.isInteger(opts.targetClues)) request.targetClues = opts.targetClues;
-        if (Number.isInteger(opts.rngSeed)) request.rngSeed = opts.rngSeed;
-        if (opts.deterministic) request.deterministic = true;
-        result = Game.generatePuzzle(request);
-      } catch (caught) {
-        error = caught;
-      }
-      if (!result) {
-        generating.value = false;
-        generationError.value = `生成失败：${(error && error.message) || '请稍后重试。'}`;
-        if (!opts.initial) toast(generationError.value, 3200);
-        return;
-      }
-      try {
-        applyResult(result, opts);
+      const request = {
+        rules: normalizedRules,
+        difficulty,
+      };
+      if (Number.isInteger(opts.targetClues)) request.targetClues = opts.targetClues;
+      if (Number.isInteger(opts.rngSeed)) request.rngSeed = opts.rngSeed;
+      if (opts.deterministic) request.deterministic = true;
+      generateRequest(request).then((result) => {
+        if (!result) throw new Error('生成结果为空。');
+        try {
+          applyResult(result, opts);
+        } catch (caught) {
+          generating.value = false;
+          generationError.value = '题目载入失败，请重试。';
+          toast(generationError.value, 3200);
+          return;
+        }
         generating.value = false;
         if (opts.daily) {
           toast(`每日一题已就绪 · ${Game.difficultyMeta(result.difficulty).label} · ${result.clues} 个已知数`, 2400);
         } else if (!opts.initial) {
           toast(`新题已生成 · ${Game.difficultyMeta(result.difficulty).label} · ${result.clues} 个已知数`);
         }
-      } catch (caught) {
+      }).catch((caught) => {
         generating.value = false;
-        generationError.value = '题目载入失败，请重试。';
-        toast(generationError.value, 3200);
-      }
+        generationError.value = `生成失败：${(caught && caught.message) || '请稍后重试。'}`;
+        if (!opts.initial) toast(generationError.value, 3200);
+      });
     }, 70);
   });
 }
@@ -2370,6 +2509,23 @@ onUnload(() => {
   pageVisible = false;
   stopTimer();
 });
+
+useH5Keyboard({
+  isBlocked: () => Boolean(
+    !state.hasGame
+    || generating.value
+    || walkthroughVisible.value
+    || state.paused
+    || Object.values(sheets).some(Boolean),
+  ),
+  getSelected: () => state.selected,
+  onSelect: selectCell,
+  onDigit: inputDigit,
+  onErase: eraseSelected,
+  onUndo: undo,
+  onRedo: redo,
+  onToggleNotes: toggleNotesMode,
+});
 </script>
 
 <style scoped>
@@ -2379,6 +2535,7 @@ onUnload(() => {
 }
 
 .page-inner {
+  box-sizing: border-box;
   width: 100%;
   max-width: 520px;
   margin: 0 auto;
@@ -3354,6 +3511,31 @@ onUnload(() => {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (min-width: 1024px) {
+  .page-inner {
+    max-width: 1000px;
+    padding: 24px 24px 40px;
+  }
+
+  .game-layout {
+    display: grid;
+    grid-template-columns: 560px 360px;
+    justify-content: center;
+    align-items: start;
+    gap: 20px;
+  }
+
+  .board-panel {
+    width: 560px;
+  }
+
+  .play-panel {
+    position: sticky;
+    top: 20px;
+    margin-top: 0;
   }
 }
 </style>

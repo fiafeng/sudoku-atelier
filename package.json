@@ -1,16 +1,17 @@
 {
   "name": "sudoku-atelier-uniapp",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "数独工坊 uni-app 版：标准数独、特殊规则与窗口/锯齿/连续/杀手专项玩法",
   "scripts": {
     "dev:h5": "uni",
-    "build:h5": "uni build",
+    "build:h5": "uni build && node scripts/build-pwa.mjs",
     "dev:mp-weixin": "uni -p mp-weixin",
     "build:mp-weixin": "uni build -p mp-weixin",
     "dev:app": "uni -p app",
     "build:app": "uni build -p app",
     "sync:core": "node scripts/sync-core.mjs",
+    "test:unit": "node --experimental-default-type=module --test tests/unit/logic.test.mjs",
     "test:h5": "python tests/h5-smoke.py",
     "test:features": "python tests/h5-features.py"
   },
@@ -20,6 +21,7 @@
     "@dcloudio/uni-components": "3.0.0-alpha-5040120261221001",
     "@dcloudio/uni-h5": "3.0.0-alpha-5040120261221001",
     "@dcloudio/uni-mp-weixin": "3.0.0-alpha-5040120261221001",
+    "lz-string": "^1.5.0",
     "vue": "3.4.21",
     "vue-i18n": "^9.1.9"
   },

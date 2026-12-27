@@ -188,6 +188,8 @@ def test_h5(browser, url):
     assert page.locator(".wt-title").is_visible()
     assert "当前确认盘面" in page.locator(".wt-source.is-active").inner_text()
     assert "已填 1 格" in page.locator(".wt-context").inner_text()
+    assert "手动填写" in page.locator(".wt-manual-note").inner_text()
+    assert page.locator(".wt-board .cell.is-manual").count() == 1
     page.locator(".wt-source").filter(has_text="系统标准解法").click()
     page.wait_for_function(
         "document.querySelector('.wt-context').textContent.includes('系统标准解法（原始题面）开始')"
