@@ -202,6 +202,12 @@ function cageSum(index) {
   box-shadow: inset 0 0 0 5rpx var(--teal);
 }
 
+.cell.is-multi {
+  z-index: 1;
+  background-color: var(--cell-multi);
+  box-shadow: inset 0 0 0 3rpx var(--teal);
+}
+
 .cell.is-wrong {
   background-color: var(--cell-wrong);
 }

@@ -2,4 +2,5 @@ node_modules/
 dist/
 unpackage/
 tests/__pycache__/
+tests/*.png
 *.log

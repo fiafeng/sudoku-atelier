@@ -730,7 +730,18 @@ const SudokuCore = (function () {
     const pool = getSeedPool(rules, difficulty);
     if (!pool || pool.length === 0) return null;
 
-    const seed = pool[Math.floor(rng() * pool.length)];
+    // 种子池里可能混有 17 提等与当前难度目标不同的题面。若直接随机
+    // 抽到它们，前面的线索数检查会返回 null，退回到较慢的现场挖空。
+    // 先在符合目标提示数的种子里抽取，可以保证目标难度和生成速度。
+    const candidates = pool.filter((item) => {
+      let clues = 0;
+      for (const value of item.puzzle) {
+        if (value !== 0) clues += 1;
+      }
+      return clues === targetClues;
+    });
+    if (candidates.length === 0) return null;
+    const seed = candidates[Math.floor(rng() * candidates.length)];
     const key = solutionRuleKey(rules);
     const transformed = key === 'standard'
       ? randomStandardPuzzleTransform(seed.puzzle, seed.solution, rng)

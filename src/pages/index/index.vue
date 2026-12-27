@@ -1,5 +1,5 @@
 <template>
-  <view class="page" :class="{ 'theme-dark': prefs.darkMode }">
+  <view class="page" :class="{ 'theme-dark': prefs.darkMode, 'theme-colorblind': prefs.colorBlind }">
     <view class="page-inner">
       <template v-if="state.hasGame">
         <view class="panel board-panel">
@@ -12,6 +12,7 @@
                 <text class="meta-text">{{ state.clues }} 个已知数</text>
                 <text class="meta-text">逻辑：{{ logicShort }}</text>
                 <text class="meta-text meta-status">{{ statusLabel }}</text>
+                <text v-if="state.dailyDate" class="meta-text meta-daily">每日一题</text>
                 <text v-if="prefs.challengeMode" class="meta-text meta-challenge">挑战模式</text>
               </view>
             </view>
@@ -21,14 +22,34 @@
             </view>
           </view>
 
+          <view class="timer-bar">
+            <view class="timer-display">
+              <text class="timer-caption">用时</text>
+              <text class="timer-value">{{ timerText }}</text>
+            </view>
+            <view
+              class="mini-action timer-pause"
+              :class="{ 'is-active': state.paused, 'is-disabled': !canPause }"
+              hover-class="is-pressed"
+              @tap="togglePause"
+            >{{ state.paused ? '继续' : '暂停' }}</view>
+          </view>
+
           <view class="board-area">
             <SudokuBoard
               :values="state.values"
               :display-masks="displayMasks"
               :cell-classes="cellClasses"
               :overlay="overlay"
+              :disabled="boardDisabled"
               @cell="selectCell"
             />
+            <view v-if="pauseVisible" class="pause-overlay">
+              <text class="pause-symbol">Ⅱ</text>
+              <text class="pause-title">已暂停</text>
+              <text class="pause-copy">计时已停止，棋盘暂时锁定。</text>
+              <view class="primary-button pause-resume" hover-class="is-pressed" @tap="togglePause">继续解题</view>
+            </view>
           </view>
 
           <view class="board-footer">
@@ -48,13 +69,35 @@
               >自动候选</view>
               <view
                 class="mini-action"
-                :class="{ 'is-active': ruleScopeActive, 'is-disabled': !ruleScopeAvailable }"
+                :class="{ 'is-active': ruleScopeActive, 'is-disabled': !ruleScopeAvailable || state.multiSelect }"
                 hover-class="is-pressed"
                 @tap="toggleRuleScope"
               >规则范围</view>
               <text v-if="conflictCount || wrongCount" class="board-alert">
                 {{ conflictCount ? `冲突 ${conflictCount}` : '' }}{{ conflictCount && wrongCount ? ' · ' : '' }}{{ wrongCount ? `错误 ${wrongCount}` : '' }}
               </text>
+            </view>
+            <view class="feature-nav">
+              <view class="feature-button" :class="{ 'is-active': state.dailyDate === todayDate }" hover-class="is-pressed" @tap="startDaily">
+                <text class="feature-name">每日一题</text>
+                <text class="feature-sub">{{ dailyFeatureSub }}</text>
+              </view>
+              <view class="feature-button" hover-class="is-pressed" @tap="openLibrary">
+                <text class="feature-name">题库</text>
+                <text class="feature-sub">{{ libraryCountLabel }}</text>
+              </view>
+              <view class="feature-button" hover-class="is-pressed" @tap="openStats">
+                <text class="feature-name">战绩</text>
+                <text class="feature-sub">统计</text>
+              </view>
+              <view class="feature-button" hover-class="is-pressed" @tap="openImport">
+                <text class="feature-name">导入</text>
+                <text class="feature-sub">题面</text>
+              </view>
+              <view class="feature-button" hover-class="is-pressed" @tap="openExport">
+                <text class="feature-name">导出</text>
+                <text class="feature-sub">分享</text>
+              </view>
             </view>
           </view>
         </view>
@@ -90,6 +133,23 @@
               <text class="tool-icon">⌫</text>
               <text>擦除</text>
             </view>
+            <view
+              class="tool-button"
+              :class="{ 'is-active': state.multiSelect, 'is-disabled': !canUseMulti }"
+              hover-class="is-pressed"
+              @tap="toggleMultiSelect"
+            >
+              <text class="tool-icon">▣</text>
+              <text>{{ multiSelectLabel }}</text>
+            </view>
+          </view>
+
+          <view v-if="state.multiSelect" class="selection-actions">
+            <view class="mini-action" :class="{ 'is-disabled': state.selected < 0 }" hover-class="is-pressed" @tap="selectUnit('row')">整行</view>
+            <view class="mini-action" :class="{ 'is-disabled': state.selected < 0 }" hover-class="is-pressed" @tap="selectUnit('column')">整列</view>
+            <view class="mini-action" :class="{ 'is-disabled': state.selected < 0 }" hover-class="is-pressed" @tap="selectUnit('box')">整宫</view>
+            <view class="mini-action" :class="{ 'is-disabled': state.selectedCells.size === 0 }" hover-class="is-pressed" @tap="clearMultiSelection">清空</view>
+            <text class="selection-count">已选 {{ multiSelectedCount }} 格</text>
           </view>
 
           <view class="numpad" :class="{ 'is-notes': state.notesMode }">
@@ -114,7 +174,7 @@
           </view>
 
           <view class="play-tip">
-            <text>先选一个空格，再点数字。笔记模式下数字会切换笔记。</text>
+            <text>{{ playTipText }}</text>
           </view>
         </view>
       </template>
@@ -194,9 +254,51 @@
           >{{ item.label }}</view>
         </view>
       </view>
+
+      <view class="selector-section">
+        <view class="selector-head">
+          <text class="selector-label">已知数数量</text>
+          <text class="selector-hint">{{ ui.customClues ? '自定义' : '跟随难度' }}</text>
+        </view>
+        <view class="custom-clue-row">
+          <view class="custom-clue-copy">
+            <text class="setting-title">自定义已知数</text>
+            <text class="setting-note">关闭时使用当前难度与规则的标准目标。</text>
+          </view>
+          <switch :checked="ui.customClues" :color="switchColor" @change="onCustomCluesChange" />
+        </view>
+        <view v-if="ui.customClues" class="clue-control">
+          <view class="clue-stepper">
+            <view
+              class="clue-step-button"
+              :class="{ 'is-disabled': !canDecreaseClues }"
+              hover-class="is-pressed"
+              @tap="changeCustomClues(-1)"
+            >−</view>
+            <text class="clue-number">{{ uiTargetClues }}</text>
+            <view
+              class="clue-step-button"
+              :class="{ 'is-disabled': !canIncreaseClues }"
+              hover-class="is-pressed"
+              @tap="changeCustomClues(1)"
+            >＋</view>
+          </view>
+          <slider
+            class="clue-slider"
+            :min="uiMinClues"
+            :max="uiMaxClues"
+            :value="uiTargetClues"
+            :active-color="switchColor"
+            :background-color="sliderBackground"
+            :block-color="switchColor"
+            @change="onClueSlider"
+          />
+          <text class="rule-note">可设 {{ uiMinClues }}–{{ uiMaxClues }} 个已知数；下限会随规则与变体调整，以尽量保证唯一解。</text>
+        </view>
+      </view>
       <template #footer>
         <view class="sheet-footer-row">
-          <text class="target-copy">目标 {{ uiTargetClues }} 个已知数</text>
+          <text class="target-copy">{{ targetLabel }}</text>
           <view class="primary-button sheet-submit" hover-class="is-pressed" @tap="generateFromUi">生成新题</view>
         </view>
       </template>
@@ -215,6 +317,13 @@
           <text class="setting-note">使用深色纸张与棋盘配色。</text>
         </view>
         <switch :checked="prefs.darkMode" :color="switchColor" @change="onSettingChange('darkMode', $event)" />
+      </view>
+      <view class="setting-row">
+        <view class="setting-copy">
+          <text class="setting-title">色弱友好配色</text>
+          <text class="setting-note">用蓝色与橙色区分状态，并为错误格增加纹理标记。</text>
+        </view>
+        <switch :checked="prefs.colorBlind" :color="switchColor" @change="onSettingChange('colorBlind', $event)" />
       </view>
       <view class="setting-row">
         <view class="setting-copy">
@@ -249,7 +358,7 @@
         <text>玩法说明</text>
         <text class="link-arrow">›</text>
       </view>
-      <text class="version-note">uni-app 版本 0.1.0</text>
+      <text class="version-note">uni-app 版本 0.2.0</text>
     </BottomSheet>
 
     <BottomSheet
@@ -310,10 +419,65 @@
         <text class="help-text">极限杀手不使用单格笼：单格笼的笼和直接等于该格答案，会变成额外的已知数。</text>
       </view>
       <view class="help-block">
+        <text class="help-title">计时、题库与每日一题</text>
+        <text class="help-text">顶部的计时条显示用时；点“暂停”会停止计时并锁定棋盘，点棋盘上的“继续解题”恢复。</text>
+        <text class="help-text">有进度的对局会自动保存到题库，可收藏、重命名、删除或重新打开；每日一题每天按日期生成同一道题，完成后会延续连击记录。</text>
+      </view>
+      <view class="help-block">
+        <text class="help-title">导入、导出与打印</text>
+        <text class="help-text">导入支持 81 位题面、分享链接和本应用导出的 JSON，并按规则校验唯一解；导出可复制题目串、可读题面、JSON 或分享链接。直接打印和题集打印在 H5 版可用，App / 小程序可复制分享链接到浏览器打印。</text>
+      </view>
+      <view class="help-block">
+        <text class="help-title">多选与色弱主题</text>
+        <text class="help-text">多选模式可以一次给多个格子填入数字、切换笔记或擦除；用“整行 / 整列 / 整宫”快速选择区域。</text>
+        <text class="help-text">设置中的“色弱友好配色”会用蓝橙配色和纹理区分错误、冲突与选中状态。</text>
+      </view>
+      <view class="help-block">
         <text class="help-title">逐步推理</text>
         <text class="help-text">“系统标准解法”从原始题面开始；“当前确认盘面”使用当前已填且校验正确的数字继续推理。逻辑无法推进时会进入反证试探，并可以展开分支验证路径。</text>
       </view>
     </BottomSheet>
+
+    <StatsSheet
+      :visible="sheets.stats"
+      :stats="stats"
+      :today="todayDate"
+      :daily-button-label="dailyButtonLabel"
+      :daily-disabled="generating"
+      @close="sheets.stats = false"
+      @daily="startDaily"
+    />
+
+    <LibrarySheet
+      :visible="sheets.library"
+      :entries="libraryRows"
+      :has-game="state.hasGame"
+      :save-label="saveCurrentLabel"
+      @close="sheets.library = false"
+      @save-current="saveCurrentToLibrary"
+      @import="openImport"
+      @open="openLibraryEntry"
+      @favorite="toggleLibraryFavorite"
+      @rename="renameLibraryEntry"
+      @remove="removeLibraryEntry"
+    />
+
+    <ImportSheet
+      :visible="sheets.import"
+      :initial-rules="uiNormalizedRules"
+      @close="sheets.import = false"
+      @imported="handleImported"
+    />
+
+    <ExportSheet
+      :visible="sheets.export"
+      :game="exportGame"
+      :share-base-url="SHARE_BASE_URL"
+      :generator="exportGenerator"
+      :can-print="canUseH5Print"
+      :switch-color="switchColor"
+      @close="sheets.export = false"
+    />
 
     <WalkthroughPanel
       :visible="walkthroughVisible"
@@ -336,15 +500,39 @@
 
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue';
-import { onHide, onLoad } from '@dcloudio/uni-app';
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import * as Game from '../../core/game-api.js';
 import { buildVariantOverlay } from '../../core/overlay.js';
+import {
+  createEmptyStats,
+  dailyConfigForDate,
+  formatTime,
+  formatTimestamp,
+  localDateString,
+  normalizeStats,
+  recordSolveStats,
+} from '../../core/stats.js';
+import { parseShareUrl } from '../../core/transfer.js';
 import SudokuBoard from '../../components/SudokuBoard.vue';
 import BottomSheet from '../../components/BottomSheet.vue';
+import StatsSheet from '../../components/StatsSheet.vue';
+import LibrarySheet from '../../components/LibrarySheet.vue';
+import ImportSheet from '../../components/ImportSheet.vue';
+import ExportSheet from '../../components/ExportSheet.vue';
 import WalkthroughPanel from '../../components/WalkthroughPanel.vue';
 
 const STORAGE_GAME = 'sudoku-uniapp:game:v1';
 const STORAGE_PREFS = 'sudoku-uniapp:prefs:v1';
+const STORAGE_STATS = 'sudoku-uniapp:stats:v1';
+const STORAGE_LIBRARY = 'sudoku-uniapp:library:v1';
+const STORAGE_DAILY = 'sudoku-uniapp:daily:v1';
+const MAX_LIBRARY_ENTRIES = 200;
+const MAX_HISTORY = 80;
+const SHARE_BASE_URL = 'https://fiafeng.github.io/sudoku-atelier/';
+let canUseH5Print = false;
+// #ifdef H5
+canUseH5Print = true;
+// #endif
 const CELL_COUNT = 81;
 const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const emptyMasks = () => new Array(CELL_COUNT).fill(0);
@@ -368,6 +556,7 @@ const difficultyOptions = Object.values(Game.DIFFICULTIES);
 
 const prefs = reactive({
   darkMode: false,
+  colorBlind: false,
   autoCandidates: false,
   autoClean: true,
   autoCheck: false,
@@ -383,13 +572,22 @@ function emptyGameState() {
     rules: Game.normalizeRules({}),
     difficulty: 'medium',
     clues: 0,
+    targetClues: 0,
+    customClues: false,
+    dailyDate: null,
+    libraryId: null,
     values: new Array(CELL_COUNT).fill(0),
     notes: new Array(CELL_COUNT).fill(0),
     selected: -1,
+    selectedCells: new Set(),
+    multiSelect: false,
     history: [],
     future: [],
     revealed: false,
     solved: false,
+    paused: false,
+    elapsed: 0,
+    mistakes: 0,
     checked: false,
     notesMode: false,
     hints: 0,
@@ -408,16 +606,33 @@ const ui = reactive({
     nonConsecutive: false,
   },
   difficulty: 'medium',
+  customClues: false,
+  targetClues: null,
 });
 const sheets = reactive({
   generator: false,
   settings: false,
   hint: false,
   help: false,
+  stats: false,
+  library: false,
+  import: false,
+  export: false,
 });
 const generating = ref(false);
 const generationError = ref('');
-const switchColor = computed(() => (prefs.darkMode ? '#5bc8b7' : '#1e7267'));
+const switchColor = computed(() => {
+  if (prefs.colorBlind) return prefs.darkMode ? '#7fbfff' : '#1f6b9a';
+  return prefs.darkMode ? '#5bc8b7' : '#1e7267';
+});
+const sliderBackground = computed(() => (prefs.darkMode ? '#3b464e' : '#dcd3c4'));
+const stats = reactive(createEmptyStats());
+const library = ref([]);
+const todayDate = ref(localDateString());
+let clockLast = Date.now();
+let timerHandle = null;
+let pageVisible = true;
+let lastTimerSaveAt = Date.now();
 
 const hint = reactive({
   summary: '',
@@ -435,19 +650,23 @@ const walkthrough = ref(null);
    ------------------------------------------------------------ */
 
 const modeTitle = computed(() => Game.getModeTitle(state.rules));
-const difficultyLabel = computed(() => Game.difficultyMeta(state.difficulty).label);
+const difficultyLabel = computed(() => {
+  if (state.difficulty === 'custom') return '自定义';
+  return Game.difficultyMeta(state.difficulty).label;
+});
 const logicShort = computed(() => Game.LOGIC_SHORT_LABELS[state.logicRating] || '基础');
 const statusLabel = computed(() => {
   if (state.revealed) return '答案已揭晓';
   if (state.solved) return '已完成';
   return '唯一解';
 });
+const timerText = computed(() => formatTime(state.elapsed));
 const hasVariantGame = computed(() => Boolean(state.rules.variant));
 const hasRuleConditions = computed(() => Boolean(
   state.rules.variant || Game.activeRuleKeys(state.rules).length > 0,
 ));
 const ruleScopeAvailable = computed(() => state.hasGame && hasRuleConditions.value);
-const ruleScopeActive = computed(() => Boolean(prefs.ruleScope && ruleScopeAvailable.value));
+const ruleScopeActive = computed(() => Boolean(prefs.ruleScope && ruleScopeAvailable.value && !state.multiSelect));
 const overlay = computed(() => buildVariantOverlay(state.rules));
 
 const currentBoardProgress = computed(() => {
@@ -501,7 +720,7 @@ const selectedValue = computed(() => (
 
 const relatedSet = computed(() => {
   const related = new Set();
-  if (!state.hasGame || state.selected < 0) return related;
+  if (!state.hasGame || state.selected < 0 || state.multiSelect) return related;
   const selected = state.selected;
   if (hasVariantGame.value) {
     for (const peer of Game.getRulePeers(selected, state.rules)) related.add(peer);
@@ -521,7 +740,7 @@ const relatedSet = computed(() => {
 
 const rulePeerSet = computed(() => {
   const peers = new Set();
-  if (!state.hasGame || state.selected < 0 || !ruleScopeActive.value) return peers;
+  if (!state.hasGame || state.selected < 0 || !ruleScopeActive.value || state.multiSelect) return peers;
   try {
     for (const peer of Game.getRulePeers(state.selected, state.rules)) peers.add(peer);
   } catch (error) {
@@ -532,7 +751,7 @@ const rulePeerSet = computed(() => {
 
 const sameDigitSet = computed(() => {
   const same = new Set();
-  if (!state.hasGame || state.selected < 0 || selectedValue.value === 0) return same;
+  if (!state.hasGame || state.selected < 0 || selectedValue.value === 0 || state.multiSelect) return same;
   for (let index = 0; index < CELL_COUNT; index += 1) {
     if (index !== state.selected && state.values[index] === selectedValue.value) same.add(index);
   }
@@ -545,8 +764,11 @@ const cellClasses = computed(() => {
     const parts = [];
     if (state.puzzle[index] !== 0) parts.push('is-given');
     else if (state.values[index] !== 0) parts.push('is-user');
-    if (index === state.selected) parts.push('is-selected');
-    else {
+    if (state.multiSelect) {
+      if (state.selectedCells.has(index)) parts.push('is-multi');
+    } else if (index === state.selected) {
+      parts.push('is-selected');
+    } else {
       if (relatedSet.value.has(index)) parts.push('is-related');
       if (sameDigitSet.value.has(index)) parts.push('is-same');
     }
@@ -598,25 +820,73 @@ function remainingCount(digit) {
   return Math.max(0, 9 - (valueCounts.value[digit] || 0));
 }
 
-const selectedEditable = computed(() => (
+const selectionIndexes = computed(() => {
+  if (!state.hasGame) return [];
+  if (state.multiSelect) return Array.from(state.selectedCells);
+  return state.selected >= 0 ? [state.selected] : [];
+});
+const editableSelection = computed(() => selectionIndexes.value.filter((index) => state.puzzle[index] === 0));
+const canInput = computed(() => (
   state.hasGame
   && !generating.value
+  && !state.paused
   && !state.revealed
   && !state.solved
-  && state.selected >= 0
-  && state.puzzle[state.selected] === 0
 ));
-
-const canInput = computed(() => state.hasGame && !generating.value && !state.revealed && !state.solved);
-const canUndo = computed(() => state.hasGame && state.history.length > 0 && !state.revealed);
-const canRedo = computed(() => state.hasGame && state.future.length > 0 && !state.revealed);
+const selectedEditable = computed(() => canInput.value && editableSelection.value.length > 0);
+const multiSelectedCount = computed(() => state.selectedCells.size);
+const canUseMulti = computed(() => canInput.value);
+const multiSelectLabel = computed(() => (
+  state.multiSelect ? `多选 ${multiSelectedCount.value}` : '多选'
+));
+const canUndo = computed(() => canInput.value && state.history.length > 0);
+const canRedo = computed(() => canInput.value && state.future.length > 0);
 const canToggleNotes = computed(() => canInput.value);
-const canErase = computed(() => selectedEditable.value);
-const hintDisabled = computed(() => !canInput.value || prefs.challengeMode);
+const canErase = computed(() => (
+  canInput.value
+  && editableSelection.value.some((index) => state.values[index] !== 0 || state.notes[index] !== 0)
+));
+const hintDisabled = computed(() => !canInput.value || prefs.challengeMode || state.multiSelect);
 const checkDisabled = computed(() => !canInput.value || prefs.challengeMode);
 const walkthroughDisabled = computed(() => !state.hasGame || generating.value || prefs.challengeMode);
 const answerDisabled = computed(() => !canInput.value || prefs.challengeMode);
-const hintApplyDisabled = computed(() => !state.hasGame || state.revealed);
+const hintApplyDisabled = computed(() => !state.hasGame || state.revealed || state.paused);
+const canPause = computed(() => (
+  state.hasGame && !generating.value && !state.solved && !state.revealed
+));
+const pauseVisible = computed(() => (
+  state.hasGame && state.paused && !generating.value && !state.solved && !state.revealed
+));
+const boardDisabled = computed(() => !state.hasGame || generating.value || state.paused);
+
+const playTipText = computed(() => {
+  if (!state.hasGame) {
+    return generating.value ? '正在准备你的谜题…' : '生成题目后即可开始作答。';
+  }
+  if (generating.value) return '正在生成新题，完成前会保留当前题目。';
+  if (state.paused) return '计时已暂停，点击棋盘上的“继续解题”恢复。';
+  if (state.revealed) return '已显示答案，点击“换一题”或“生成新题”继续挑战。';
+  if (state.solved) return '恭喜完成！点击“换一题”继续挑战。';
+  if (state.multiSelect) {
+    const count = state.selectedCells.size;
+    if (count === 0) return '多选模式：点击格子加入选择，也可以用整行、整列、整宫快速选择。';
+    if (state.notesMode) return `多选 + 笔记：已选 ${count} 格，数字会同时切换这些格子的候选数。`;
+    return `多选模式：已选 ${count} 格，数字会同时写入所选可编辑格，擦除会清空所选格。`;
+  }
+  if (prefs.autoCandidates && state.selected >= 0 && state.puzzle[state.selected] === 0) {
+    return '自动候选已开启：棋盘显示所有空格的可填候选数；关闭后可手动编辑笔记。';
+  }
+  if (state.notesMode) {
+    return state.selected >= 0 && state.values[state.selected] !== 0
+      ? '笔记模式：当前格已有数字，请选择一个空格。'
+      : '笔记模式：点击数字记录候选，再次点击同一个数字可以取消。';
+  }
+  if (state.selected >= 0 && state.puzzle[state.selected] !== 0) {
+    return '这是题目给出的已知数字，不能修改；请选择一个空格。';
+  }
+  if (state.selected >= 0) return '选择格子后，点击数字输入。';
+  return '点击棋盘选择格子，然后输入数字。';
+});
 
 const currentWalkthroughSource = computed(() => {
   if (!state.hasGame) {
@@ -656,6 +926,63 @@ const currentWalkthroughSource = computed(() => {
 const loadingTitle = computed(() => (state.hasGame ? '正在生成新题' : '正在准备谜题'));
 const loadingNote = '正在构造满足全部规则的题目，首次生成可能需要几秒。';
 
+const dailyButtonLabel = computed(() => {
+  const date = todayDate.value;
+  if (state.hasGame && state.dailyDate === date && !state.solved && !state.revealed) {
+    return '继续今日一题';
+  }
+  if (stats.daily.completed[date]) return '重玩今日一题';
+  return '开始今日一题';
+});
+const dailyFeatureSub = computed(() => {
+  if (state.dailyDate !== todayDate.value) return '今日';
+  if (state.solved) return '已完成';
+  if (state.revealed) return '已揭晓';
+  return '进行中';
+});
+const libraryCountLabel = computed(() => (library.value.length ? `${library.value.length} 局` : '空'));
+const saveCurrentLabel = computed(() => (state.libraryId ? '已保存到题库' : '保存当前题目'));
+const libraryRows = computed(() => library.value
+  .slice()
+  .sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)) || b.updatedAt - a.updatedAt)
+  .map((entry) => {
+    const game = entry.game || {};
+    const difficulty = game.difficulty === 'custom'
+      ? '自定义'
+      : Game.difficultyMeta(game.difficulty || 'medium').label;
+    const mode = Game.getModeTitle(Game.normalizeRules(game.rules || {}));
+    let status = '进行中';
+    if (game.revealed) status = '答案已揭晓';
+    else if (game.solved) status = '已完成';
+    else if (game.paused) status = '已暂停';
+    return {
+      id: entry.id,
+      name: entry.name,
+      favorite: Boolean(entry.favorite),
+      updatedLabel: formatTimestamp(entry.updatedAt || entry.createdAt || Date.now()),
+      meta: `${difficulty} · ${mode} · ${game.clues || 0} 个已知数 · ${status}`,
+      current: Boolean(state.hasGame && entry.id === state.libraryId),
+    };
+  }));
+const exportGame = computed(() => {
+  if (!state.hasGame) return null;
+  return {
+    puzzle: state.puzzle.slice(),
+    solution: state.solution.slice(),
+    rules: state.rules,
+    difficulty: state.difficulty,
+    clues: state.clues,
+    targetClues: state.targetClues,
+    customClues: state.customClues,
+  };
+});
+const exportGenerator = computed(() => ({
+  rules: uiNormalizedRules.value,
+  difficulty: ui.difficulty,
+  customClues: ui.customClues,
+  targetClues: ui.customClues ? uiTargetClues.value : null,
+}));
+
 /* ------------------------------------------------------------
    UI selection helpers
    ------------------------------------------------------------ */
@@ -664,7 +991,47 @@ const uiNormalizedRules = computed(() => {
   if (ui.variant) return Game.normalizeRules({ variant: ui.variant });
   return Game.normalizeRules(ui.rules);
 });
-const uiTargetClues = computed(() => Game.targetCluesFor(ui.difficulty, uiNormalizedRules.value));
+const uiDefaultTargetClues = computed(() => Game.targetCluesFor(ui.difficulty, uiNormalizedRules.value));
+const uiMinClues = computed(() => {
+  const rules = uiNormalizedRules.value;
+  if (!rules.variant && Game.activeRuleKeys(rules).length === 0) return 17;
+  return Game.targetCluesFor('extreme', rules) || 17;
+});
+const uiMaxClues = computed(() => 60);
+const uiTargetClues = computed(() => {
+  const fallback = uiDefaultTargetClues.value;
+  if (!ui.customClues) return fallback;
+  const raw = Number.isInteger(ui.targetClues) ? ui.targetClues : fallback;
+  return Math.min(uiMaxClues.value, Math.max(uiMinClues.value, raw));
+});
+const targetLabel = computed(() => `${ui.customClues ? '自定义' : '目标'} ${uiTargetClues.value} 个已知数`);
+const canDecreaseClues = computed(() => ui.customClues && uiTargetClues.value > uiMinClues.value);
+const canIncreaseClues = computed(() => ui.customClues && uiTargetClues.value < uiMaxClues.value);
+
+function clampCustomClues(value) {
+  if (!Number.isFinite(Number(value))) return uiDefaultTargetClues.value;
+  return Math.min(uiMaxClues.value, Math.max(uiMinClues.value, Math.round(Number(value))));
+}
+
+function onCustomCluesChange(event) {
+  const checked = Boolean(event && event.detail && event.detail.value);
+  ui.customClues = checked;
+  if (checked) {
+    ui.targetClues = Number.isInteger(ui.targetClues)
+      ? clampCustomClues(ui.targetClues)
+      : uiDefaultTargetClues.value;
+  }
+}
+
+function changeCustomClues(delta) {
+  if (!ui.customClues) return;
+  ui.targetClues = clampCustomClues(uiTargetClues.value + delta);
+}
+
+function onClueSlider(event) {
+  const value = Number(event && event.detail && event.detail.value);
+  if (Number.isFinite(value)) ui.targetClues = clampCustomClues(value);
+}
 
 function uiRuleSelected(key) {
   if (key === 'standard') return !ui.variant && Game.activeRuleKeys(Game.normalizeRules(ui.rules)).length === 0;
@@ -726,7 +1093,9 @@ function syncUiFromGame() {
   if (!state.hasGame) return;
   ui.variant = state.rules.variant || '';
   for (const key of Game.RULE_KEYS) ui.rules[key] = Boolean(state.rules[key]);
-  ui.difficulty = state.difficulty;
+  if (Game.DIFFICULTIES[state.difficulty]) ui.difficulty = state.difficulty;
+  ui.customClues = Boolean(state.customClues);
+  if (ui.customClues && Number.isInteger(state.targetClues)) ui.targetClues = state.targetClues;
 }
 
 /* ------------------------------------------------------------
@@ -785,36 +1154,141 @@ function applyWindowTheme() {
   }
 }
 
-function saveGame() {
+function isArrayOfLength(value, length) {
+  return Array.isArray(value) && value.length === length;
+}
+
+function isIntegerArray(value, length, min, max) {
+  return isArrayOfLength(value, length)
+    && value.every((item) => Number.isInteger(item) && item >= min && item <= max);
+}
+
+function validateSavedGame(data, options) {
+  const opts = options || {};
+  if (!data || typeof data !== 'object') return false;
+  if (!isIntegerArray(data.puzzle, CELL_COUNT, 0, 9)) return false;
+  if (!isIntegerArray(data.solution, CELL_COUNT, 1, 9)) return false;
+  if (!isIntegerArray(data.values, CELL_COUNT, 0, 9)) return false;
+  if (data.notes !== undefined && !isIntegerArray(data.notes, CELL_COUNT, 0, 511)) return false;
+  let rules;
+  try {
+    rules = Game.normalizeRules(data.rules || {});
+  } catch (error) {
+    return false;
+  }
+  if (!Game.isRuleCombinationValid(rules)) return false;
+  if (data.difficulty !== 'custom' && !Game.DIFFICULTIES[data.difficulty]) return false;
+  if (!Game.isSolved(data.solution, rules)) return false;
+  for (let index = 0; index < CELL_COUNT; index += 1) {
+    const clue = data.puzzle[index];
+    if (clue !== 0 && clue !== data.solution[index]) return false;
+    if (clue !== 0 && data.values[index] !== clue) return false;
+  }
+  if (!opts.skipUniqueness && Game.countSolutions(data.puzzle, rules, 2) !== 1) return false;
+  return true;
+}
+
+function buildGameSavePayload() {
+  return {
+    version: 1,
+    puzzle: state.puzzle.slice(),
+    solution: state.solution.slice(),
+    rules: Game.normalizeRules(state.rules),
+    dailyDate: state.dailyDate || null,
+    libraryId: state.libraryId || null,
+    difficulty: state.difficulty,
+    clues: state.clues,
+    targetClues: state.targetClues,
+    customClues: Boolean(state.customClues),
+    values: state.values.slice(),
+    notes: state.notes.slice(),
+    hints: state.hints,
+    mistakes: state.mistakes,
+    elapsed: Math.round(state.elapsed * 1000) / 1000,
+    paused: state.paused,
+    revealed: state.revealed,
+    solved: state.solved,
+    logicRating: state.logicRating,
+  };
+}
+
+function saveGame(options) {
   if (!state.hasGame) {
     try {
       uni.removeStorageSync(STORAGE_GAME);
     } catch (error) {
-      // ignore
+      // Ignore storage failures.
     }
     return;
   }
+  const opts = options || {};
+  let payload = null;
+  if (opts.syncLibrary !== false) {
+    try {
+      const synced = syncLibraryForCurrent();
+      if (synced) payload = synced.payload;
+    } catch (error) {
+      // A library update must not block saving the current game.
+    }
+  }
   try {
-    uni.setStorageSync(STORAGE_GAME, {
-      puzzle: state.puzzle,
-      solution: state.solution,
-      rules: state.rules,
-      difficulty: state.difficulty,
-      clues: state.clues,
-      values: state.values,
-      notes: state.notes,
-      revealed: state.revealed,
-      solved: state.solved,
-      hints: state.hints,
-      logicRating: state.logicRating,
-    });
+    uni.setStorageSync(STORAGE_GAME, payload || buildGameSavePayload());
+    lastTimerSaveAt = Date.now();
   } catch (error) {
     // Ignore storage failures.
   }
 }
 
-function isArrayOfLength(value, length) {
-  return Array.isArray(value) && value.length === length;
+function applySavedGameData(data, options) {
+  const opts = options || {};
+  if (!validateSavedGame(data, { skipUniqueness: true })) return false;
+  const rules = Game.normalizeRules(data.rules || {});
+  const revealed = Boolean(data.revealed);
+  const values = revealed
+    ? data.solution.slice()
+    : data.values.map((value) => Number(value) || 0);
+  const notes = revealed
+    ? new Array(CELL_COUNT).fill(0)
+    : (isArrayOfLength(data.notes, CELL_COUNT) ? data.notes.map((value) => Number(value) || 0) : new Array(CELL_COUNT).fill(0));
+  const difficulty = data.difficulty === 'custom' || Game.DIFFICULTIES[data.difficulty]
+    ? data.difficulty
+    : 'medium';
+  const solved = !revealed && Game.isSolved(values, rules);
+  const clues = data.puzzle.filter((value) => value !== 0).length;
+  const libraryId = opts.libraryId || data.libraryId || null;
+  state.hasGame = true;
+  state.puzzle = data.puzzle.map((value) => Number(value) || 0);
+  state.solution = data.solution.map((value) => Number(value) || 0);
+  state.rules = rules;
+  state.difficulty = difficulty;
+  state.clues = clues;
+  state.targetClues = Number.isInteger(data.targetClues) ? data.targetClues : clues;
+  state.customClues = Boolean(data.customClues);
+  state.dailyDate = typeof data.dailyDate === 'string' ? data.dailyDate : null;
+  state.libraryId = libraryId;
+  state.values = values;
+  state.notes = notes;
+  state.selected = -1;
+  state.selectedCells = new Set();
+  state.multiSelect = false;
+  state.history = [];
+  state.future = [];
+  state.revealed = revealed;
+  state.solved = solved;
+  state.paused = !solved && !revealed && Boolean(data.paused);
+  state.elapsed = Number.isFinite(data.elapsed) && data.elapsed >= 0 ? data.elapsed : 0;
+  state.mistakes = Number.isInteger(data.mistakes) && data.mistakes >= 0 ? data.mistakes : 0;
+  state.checked = false;
+  state.notesMode = false;
+  state.hints = Number.isInteger(data.hints) && data.hints >= 0 ? data.hints : 0;
+  state.logicRating = Number.isInteger(data.logicRating)
+    ? data.logicRating
+    : Game.rateLogic(state.puzzle, rules);
+  state.winAnnounced = solved;
+  syncUiFromGame();
+  clockLast = Date.now();
+  lastTimerSaveAt = Date.now();
+  return true;
 }
 
 function loadGame() {
@@ -824,42 +1298,237 @@ function loadGame() {
   } catch (error) {
     return false;
   }
-  if (!saved || !isArrayOfLength(saved.puzzle, CELL_COUNT) || !isArrayOfLength(saved.solution, CELL_COUNT)) {
-    return false;
+  if (!saved) return false;
+  return applySavedGameData(saved);
+}
+
+function activateGameData(data, options) {
+  const opts = options || {};
+  if (!applySavedGameData(data, { libraryId: opts.libraryId })) return false;
+  if (opts.libraryName) {
+    if (!state.libraryId) state.libraryId = createLibraryId();
+    syncLibraryForCurrent({ force: true, name: opts.libraryName });
   }
-  let rules;
-  try {
-    rules = Game.normalizeRules(saved.rules || {});
-  } catch (error) {
-    return false;
-  }
-  if (!Game.isRuleCombinationValid(rules)) return false;
-  if (!isArrayOfLength(saved.values, CELL_COUNT)) return false;
-  state.hasGame = true;
-  state.puzzle = saved.puzzle.map((value) => Number(value) || 0);
-  state.solution = saved.solution.map((value) => Number(value) || 0);
-  state.rules = rules;
-  state.difficulty = Game.DIFFICULTIES[saved.difficulty] ? saved.difficulty : 'medium';
-  state.clues = Number.isInteger(saved.clues)
-    ? saved.clues
-    : state.puzzle.filter((value) => value !== 0).length;
-  state.values = saved.values.map((value) => Number(value) || 0);
-  state.notes = isArrayOfLength(saved.notes, CELL_COUNT)
-    ? saved.notes.map((value) => Number(value) || 0)
-    : new Array(CELL_COUNT).fill(0);
-  state.selected = -1;
-  state.history = [];
-  state.future = [];
-  state.revealed = Boolean(saved.revealed);
-  state.checked = false;
-  state.notesMode = false;
-  state.hints = Number.isInteger(saved.hints) ? saved.hints : 0;
-  state.logicRating = Number.isInteger(saved.logicRating)
-    ? saved.logicRating
-    : Game.rateLogic(state.puzzle, state.rules);
-  state.solved = !state.revealed && Game.isSolved(state.values, state.rules);
-  state.winAnnounced = state.solved;
+  saveGame();
+  clockLast = Date.now();
+  lastTimerSaveAt = Date.now();
   return true;
+}
+
+/* ------------------------------------------------------------
+   Timer
+   ------------------------------------------------------------ */
+
+function isTimerRunning() {
+  return Boolean(
+    state.hasGame
+    && pageVisible
+    && !state.paused
+    && !state.solved
+    && !state.revealed
+    && !generating.value,
+  );
+}
+
+function advanceClock() {
+  const now = Date.now();
+  const delta = (now - clockLast) / 1000;
+  clockLast = now;
+  if (!Number.isFinite(delta) || delta <= 0) return;
+  if (isTimerRunning()) {
+    state.elapsed += Math.min(delta, 5);
+  }
+}
+
+function tickClock() {
+  advanceClock();
+  if (state.hasGame && isTimerRunning()) {
+    const now = Date.now();
+    if (now - lastTimerSaveAt > 5000) {
+      saveGame({ syncLibrary: false });
+    }
+  }
+}
+
+function startTimer() {
+  if (timerHandle) return;
+  timerHandle = setInterval(tickClock, 500);
+}
+
+function stopTimer() {
+  if (!timerHandle) return;
+  clearInterval(timerHandle);
+  timerHandle = null;
+}
+
+/* ------------------------------------------------------------
+   Statistics and daily
+   ------------------------------------------------------------ */
+
+function loadStats() {
+  try {
+    const saved = uni.getStorageSync(STORAGE_STATS);
+    Object.assign(stats, normalizeStats(saved));
+  } catch (error) {
+    Object.assign(stats, createEmptyStats());
+  }
+}
+
+function saveStats() {
+  try {
+    uni.setStorageSync(STORAGE_STATS, { ...stats });
+  } catch (error) {
+    // Ignore storage failures.
+  }
+}
+
+function readDailyCache(dateString) {
+  try {
+    const saved = uni.getStorageSync(STORAGE_DAILY);
+    if (!saved || saved.version !== 1 || saved.date !== dateString) return null;
+    const result = saved.result;
+    if (!result || !isIntegerArray(result.puzzle, CELL_COUNT, 0, 9)) return null;
+    if (!isIntegerArray(result.solution, CELL_COUNT, 1, 9)) return null;
+    const rules = Game.normalizeRules(result.rules || {});
+    if (!Game.isRuleCombinationValid(rules)) return null;
+    if (Game.countSolutions(result.puzzle, rules, 2) !== 1) return null;
+    if (!Game.isSolved(result.solution, rules)) return null;
+    return { ...result, rules };
+  } catch (error) {
+    return null;
+  }
+}
+
+function saveDailyCache(dateString, result) {
+  try {
+    uni.setStorageSync(STORAGE_DAILY, {
+      version: 1,
+      date: dateString,
+      result,
+    });
+  } catch (error) {
+    // Ignore storage failures.
+  }
+}
+
+/* ------------------------------------------------------------
+   Library
+   ------------------------------------------------------------ */
+
+function createLibraryId() {
+  return `game-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function sanitizeLibraryName(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return (text || '未命名题目').slice(0, 80);
+}
+
+function hasGameProgress() {
+  if (!state || !state.hasGame) return false;
+  if (state.dailyDate || state.difficulty === 'custom' || state.solved || state.revealed) return true;
+  if (state.hints > 0) return true;
+  for (let index = 0; index < CELL_COUNT; index += 1) {
+    if (state.puzzle[index] !== 0) continue;
+    if (state.values[index] !== 0 || state.notes[index] !== 0) return true;
+  }
+  return false;
+}
+
+function defaultLibraryName() {
+  if (state.dailyDate) return sanitizeLibraryName(`每日一题 ${state.dailyDate}`);
+  if (state.difficulty === 'custom') return '自定义题面';
+  return sanitizeLibraryName(`${difficultyLabel.value} · ${modeTitle.value}`);
+}
+
+function loadLibrary() {
+  try {
+    const saved = uni.getStorageSync(STORAGE_LIBRARY);
+    if (!saved || saved.version !== 1 || !Array.isArray(saved.entries)) {
+      library.value = [];
+      return;
+    }
+    const entries = [];
+    const seen = new Set();
+    for (const rawEntry of saved.entries) {
+      if (!rawEntry || typeof rawEntry !== 'object') continue;
+      if (typeof rawEntry.id !== 'string' || seen.has(rawEntry.id)) continue;
+      if (!rawEntry.game || typeof rawEntry.game !== 'object') continue;
+      if (!validateSavedGame(rawEntry.game, { skipUniqueness: true })) continue;
+      const createdAt = Number.isFinite(rawEntry.createdAt) ? rawEntry.createdAt : Date.now();
+      const updatedAt = Number.isFinite(rawEntry.updatedAt) ? rawEntry.updatedAt : createdAt;
+      entries.push({
+        id: rawEntry.id,
+        name: sanitizeLibraryName(rawEntry.name),
+        favorite: Boolean(rawEntry.favorite),
+        createdAt,
+        updatedAt,
+        game: { ...rawEntry.game, libraryId: rawEntry.id },
+      });
+      seen.add(rawEntry.id);
+    }
+    library.value = entries;
+  } catch (error) {
+    library.value = [];
+  }
+}
+
+function saveLibrary() {
+  try {
+    uni.setStorageSync(STORAGE_LIBRARY, {
+      version: 1,
+      entries: library.value,
+    });
+  } catch (error) {
+    // Ignore quota failures.
+  }
+}
+
+function pruneLibraryEntries(currentId) {
+  while (library.value.length > MAX_LIBRARY_ENTRIES) {
+    let removeIndex = -1;
+    let oldest = Infinity;
+    for (let index = 0; index < library.value.length; index += 1) {
+      const entry = library.value[index];
+      if (entry.id === currentId || entry.favorite) continue;
+      if (entry.updatedAt < oldest) {
+        oldest = entry.updatedAt;
+        removeIndex = index;
+      }
+    }
+    if (removeIndex < 0) break;
+    library.value.splice(removeIndex, 1);
+  }
+}
+
+function syncLibraryForCurrent(options) {
+  if (!state || !state.hasGame) return null;
+  const opts = options || {};
+  const now = Date.now();
+  let entry = state.libraryId
+    ? library.value.find((item) => item.id === state.libraryId)
+    : null;
+  if (!entry) {
+    if (!state.libraryId && !opts.force && !hasGameProgress()) return null;
+    if (!state.libraryId) state.libraryId = createLibraryId();
+    entry = {
+      id: state.libraryId,
+      name: sanitizeLibraryName(opts.name || defaultLibraryName()),
+      favorite: false,
+      createdAt: now,
+      updatedAt: now,
+      game: null,
+    };
+    library.value.unshift(entry);
+  } else if (typeof opts.name === 'string' && opts.name.trim()) {
+    entry.name = sanitizeLibraryName(opts.name);
+  }
+  const payload = buildGameSavePayload();
+  entry.game = payload;
+  entry.updatedAt = now;
+  pruneLibraryEntries(state.libraryId);
+  saveLibrary();
+  return { entry, payload };
 }
 
 function updateSolved(announce) {
@@ -870,7 +1539,14 @@ function updateSolved(announce) {
   const solved = Game.isSolved(state.values, state.rules);
   state.solved = solved;
   if (solved && !state.winAnnounced) {
+    advanceClock();
     state.winAnnounced = true;
+    state.paused = false;
+    state.notesMode = false;
+    state.multiSelect = false;
+    state.selectedCells = state.selected >= 0 ? new Set([state.selected]) : new Set();
+    recordSolveStats(stats, state, { challenge: prefs.challengeMode });
+    saveStats();
     if (announce !== false) {
       setTimeout(showWinDialog, 220);
     }
@@ -878,10 +1554,11 @@ function updateSolved(announce) {
 }
 
 function showWinDialog() {
+  const summary = `你用 ${formatTime(state.elapsed)} 完成了这道题，使用提示 ${state.hints} 次。`;
   try {
     uni.showModal({
       title: '数独完成',
-      content: '全部数字都正确。要再来一题吗？',
+      content: `${summary}要再来一题吗？`,
       confirmText: '再来一题',
       cancelText: '留在此题',
       success: (result) => {
@@ -898,6 +1575,10 @@ function closeSheets() {
   sheets.settings = false;
   sheets.hint = false;
   sheets.help = false;
+  sheets.stats = false;
+  sheets.library = false;
+  sheets.import = false;
+  sheets.export = false;
 }
 
 function openGenerator() {
@@ -916,6 +1597,144 @@ function openHelp() {
   sheets.help = true;
 }
 
+function togglePause() {
+  if (!canPause.value) return;
+  advanceClock();
+  state.paused = !state.paused;
+  if (!state.paused) clockLast = Date.now();
+  saveGame();
+}
+
+function openStats() {
+  if (generating.value) return;
+  todayDate.value = localDateString();
+  closeSheets();
+  sheets.stats = true;
+}
+
+function openLibrary() {
+  if (generating.value) return;
+  if (state.hasGame) saveGame();
+  closeSheets();
+  sheets.library = true;
+}
+
+function openImport() {
+  if (generating.value) return;
+  closeSheets();
+  sheets.import = true;
+}
+
+function openExport() {
+  if (generating.value || !state.hasGame) {
+    if (!state.hasGame) toast('先生成一道题目。');
+    return;
+  }
+  closeSheets();
+  sheets.export = true;
+}
+
+function saveCurrentToLibrary() {
+  if (generating.value || !state.hasGame) return;
+  const existing = state.libraryId
+    ? library.value.find((entry) => entry.id === state.libraryId)
+    : null;
+  if (existing) {
+    toast('当前题目已经保存在题库中。');
+    return;
+  }
+  if (!state.libraryId) state.libraryId = createLibraryId();
+  syncLibraryForCurrent({ force: true, name: defaultLibraryName() });
+  saveGame();
+  toast('已保存到题库。');
+}
+
+function openLibraryEntry(id) {
+  if (generating.value) return;
+  const entry = library.value.find((item) => item.id === id);
+  if (!entry) return;
+  if (entry.id === state.libraryId && state.hasGame) {
+    toast('这是当前正在做的题目。');
+    return;
+  }
+  advanceClock();
+  if (state.hasGame) saveGame();
+  if (!applySavedGameData(entry.game, { libraryId: entry.id })) {
+    toast('这份存档已损坏，无法打开。', 2600);
+    return;
+  }
+  saveGame();
+  closeSheets();
+  toast(`已打开存档：${entry.name}`);
+}
+
+function toggleLibraryFavorite(id) {
+  const entry = library.value.find((item) => item.id === id);
+  if (!entry) return;
+  entry.favorite = !entry.favorite;
+  saveLibrary();
+}
+
+function renameLibraryEntry(id, name) {
+  const entry = library.value.find((item) => item.id === id);
+  if (!entry) return;
+  entry.name = sanitizeLibraryName(name);
+  saveLibrary();
+}
+
+function removeLibraryEntry(id) {
+  if (state.libraryId === id && state.hasGame) {
+    toast('当前题目不能从题库删除。');
+    return;
+  }
+  library.value = library.value.filter((entry) => entry.id !== id);
+  saveLibrary();
+  toast('已删除存档。');
+}
+
+function handleImported(payload) {
+  if (generating.value || !payload || !payload.game) return;
+  const name = sanitizeLibraryName(payload.name || '自定义题面');
+  advanceClock();
+  if (state.hasGame) saveGame();
+  if (!activateGameData(payload.game, { libraryName: name })) {
+    toast('导入失败，请稍后重试。', 2600);
+    return;
+  }
+  closeSheets();
+  toast('题面校验通过，已导入题库并开始作答。', 2600);
+}
+
+function startDaily() {
+  if (generating.value) return;
+  const date = localDateString();
+  todayDate.value = date;
+  if (state.hasGame && state.dailyDate === date && !state.solved && !state.revealed) {
+    closeSheets();
+    toast('正在做今日一题。');
+    return;
+  }
+  const config = dailyConfigForDate(date);
+  const cached = readDailyCache(date);
+  closeSheets();
+  if (cached) {
+    applyResult(cached, {
+      dailyDate: date,
+      customClues: false,
+      daily: true,
+    });
+    toast(`每日一题已就绪 · ${difficultyLabel.value} · ${state.clues} 个已知数`, 2400);
+    return;
+  }
+  runGeneration(config.rules, config.difficulty, {
+    dailyDate: date,
+    rngSeed: config.seed,
+    deterministic: true,
+    daily: true,
+    customClues: false,
+  });
+}
+
 function onSettingChange(key, event) {
   const value = Boolean(event && event.detail && event.detail.value);
   if (!Object.prototype.hasOwnProperty.call(prefs, key)) return;
@@ -932,23 +1751,40 @@ function onSettingChange(key, event) {
    Generation
    ------------------------------------------------------------ */
 
-function applyResult(result) {
+function applyResult(result, options) {
+  const opts = options || {};
   const rules = Game.normalizeRules(result.rules || {});
+  const difficultyKey = Game.DIFFICULTIES[result.difficulty] ? result.difficulty : 'medium';
+  const clues = Number.isInteger(result.clues)
+    ? result.clues
+    : result.puzzle.filter((value) => value !== 0).length;
+  const targetClues = Number.isInteger(result.targetClues)
+    ? result.targetClues
+    : (Number.isInteger(opts.targetClues)
+      ? opts.targetClues
+      : Game.targetCluesFor(difficultyKey, rules));
   state.hasGame = true;
   state.puzzle = result.puzzle.slice();
   state.solution = result.solution.slice();
   state.rules = rules;
-  state.difficulty = Game.DIFFICULTIES[result.difficulty] ? result.difficulty : 'medium';
-  state.clues = Number.isInteger(result.clues)
-    ? result.clues
-    : state.puzzle.filter((value) => value !== 0).length;
+  state.difficulty = difficultyKey;
+  state.clues = clues;
+  state.targetClues = targetClues;
+  state.customClues = Boolean(opts.customClues);
+  state.dailyDate = typeof opts.dailyDate === 'string' ? opts.dailyDate : null;
+  state.libraryId = null;
   state.values = result.puzzle.slice();
   state.notes = new Array(CELL_COUNT).fill(0);
   state.selected = -1;
+  state.selectedCells = new Set();
+  state.multiSelect = false;
   state.history = [];
   state.future = [];
   state.revealed = false;
   state.solved = false;
+  state.paused = false;
+  state.elapsed = 0;
+  state.mistakes = 0;
   state.checked = false;
   state.notesMode = false;
   state.hints = 0;
@@ -956,8 +1792,13 @@ function applyResult(result) {
   state.winAnnounced = false;
   ui.variant = rules.variant || '';
   for (const key of Game.RULE_KEYS) ui.rules[key] = Boolean(rules[key]);
-  ui.difficulty = state.difficulty;
+  ui.difficulty = difficultyKey;
+  ui.customClues = Boolean(opts.customClues);
+  if (ui.customClues) ui.targetClues = targetClues;
   generationError.value = '';
+  clockLast = Date.now();
+  lastTimerSaveAt = Date.now();
+  if (state.dailyDate) saveDailyCache(state.dailyDate, result);
   saveGame();
   persistPrefs();
 }
@@ -984,7 +1825,14 @@ function runGeneration(rules, difficulty, options) {
       let result = null;
       let error = null;
       try {
-        result = Game.generatePuzzle({ rules: normalizedRules, difficulty });
+        const request = {
+          rules: normalizedRules,
+          difficulty,
+        };
+        if (Number.isInteger(opts.targetClues)) request.targetClues = opts.targetClues;
+        if (Number.isInteger(opts.rngSeed)) request.rngSeed = opts.rngSeed;
+        if (opts.deterministic) request.deterministic = true;
+        result = Game.generatePuzzle(request);
       } catch (caught) {
         error = caught;
       }
@@ -995,9 +1843,11 @@ function runGeneration(rules, difficulty, options) {
         return;
       }
       try {
-        applyResult(result);
+        applyResult(result, opts);
         generating.value = false;
-        if (!opts.initial) {
+        if (opts.daily) {
+          toast(`每日一题已就绪 · ${Game.difficultyMeta(result.difficulty).label} · ${result.clues} 个已知数`, 2400);
+        } else if (!opts.initial) {
           toast(`新题已生成 · ${Game.difficultyMeta(result.difficulty).label} · ${result.clues} 个已知数`);
         }
       } catch (caught) {
@@ -1012,7 +1862,10 @@ function runGeneration(rules, difficulty, options) {
 function generateFromUi() {
   if (generating.value) return;
   const rules = buildUiRules();
-  runGeneration(rules, ui.difficulty);
+  runGeneration(rules, ui.difficulty, {
+    customClues: ui.customClues,
+    targetClues: ui.customClues ? uiTargetClues.value : undefined,
+  });
 }
 
 function quickNewGame() {
@@ -1021,7 +1874,11 @@ function quickNewGame() {
     openGenerator();
     return;
   }
-  runGeneration(state.rules, state.difficulty);
+  const difficulty = Game.DIFFICULTIES[state.difficulty] ? state.difficulty : ui.difficulty;
+  runGeneration(state.rules, difficulty, {
+    customClues: state.customClues,
+    targetClues: state.customClues ? state.targetClues : undefined,
+  });
 }
 
 /* ------------------------------------------------------------
@@ -1029,8 +1886,54 @@ function quickNewGame() {
    ------------------------------------------------------------ */
 
 function selectCell(index) {
-  if (!state.hasGame || generating.value) return;
+  if (!state.hasGame || generating.value || state.paused) return;
+  if (!Number.isInteger(index) || index < 0 || index >= CELL_COUNT) return;
+  if (state.multiSelect) {
+    state.selected = index;
+    if (state.selectedCells.has(index)) state.selectedCells.delete(index);
+    else state.selectedCells.add(index);
+    return;
+  }
   state.selected = index;
+}
+
+function toggleMultiSelect() {
+  if (!canInput.value) return;
+  if (state.multiSelect) {
+    state.multiSelect = false;
+    state.selectedCells = state.selected >= 0 ? new Set([state.selected]) : new Set();
+    return;
+  }
+  state.multiSelect = true;
+  state.selectedCells = state.selected >= 0 ? new Set([state.selected]) : new Set();
+}
+
+function selectUnit(kind) {
+  if (!canInput.value || state.selected < 0) return;
+  const reference = state.selected;
+  const cells = [];
+  if (kind === 'row') {
+    const row = Math.floor(reference / 9);
+    for (let col = 0; col < 9; col += 1) cells.push(row * 9 + col);
+  } else if (kind === 'column') {
+    const col = reference % 9;
+    for (let row = 0; row < 9; row += 1) cells.push(row * 9 + col);
+  } else if (kind === 'box') {
+    const boxRow = Math.floor(Math.floor(reference / 9) / 3) * 3;
+    const boxCol = Math.floor((reference % 9) / 3) * 3;
+    for (let row = boxRow; row < boxRow + 3; row += 1) {
+      for (let col = boxCol; col < boxCol + 3; col += 1) cells.push(row * 9 + col);
+    }
+  } else {
+    return;
+  }
+  state.multiSelect = true;
+  state.selectedCells = new Set(cells);
+}
+
+function clearMultiSelection() {
+  if (!canInput.value || !state.multiSelect) return;
+  state.selectedCells = new Set();
 }
 
 function snapshot() {
@@ -1039,7 +1942,7 @@ function snapshot() {
 
 function pushSnapshot(before) {
   state.history.push(before || snapshot());
-  if (state.history.length > 80) state.history.shift();
+  if (state.history.length > MAX_HISTORY) state.history.shift();
   state.future = [];
 }
 
@@ -1053,6 +1956,7 @@ function placeValue(index, digit, options) {
   addHistory();
   state.values[index] = digit;
   state.notes[index] = 0;
+  if (!opts.hints && digit !== state.solution[index]) state.mistakes += 1;
   if (prefs.autoClean) {
     try {
       Game.pruneNotes(state.notes, state.values, state.rules, [{ index, digit }]);
@@ -1067,36 +1971,66 @@ function placeValue(index, digit, options) {
 }
 
 function inputDigit(digit) {
-  if (!state.hasGame || generating.value || state.revealed || state.solved) return;
-  if (state.selected < 0) {
-    toast('先选择一个空格。');
-    return;
-  }
-  if (state.puzzle[state.selected] !== 0) {
-    toast('已知数字不能修改。');
+  if (!canInput.value) return;
+  const targets = editableSelection.value;
+  if (!targets.length) {
+    if (state.selected >= 0 && state.puzzle[state.selected] !== 0) toast('已知数字不能修改。');
+    else toast('先选择一个空格。');
     return;
   }
   if (state.notesMode) {
-    if (state.values[state.selected] !== 0) {
+    const noteTargets = targets.filter((index) => state.values[index] === 0);
+    if (!noteTargets.length) {
       toast('笔记模式下请选择空格。');
       return;
     }
+    const bit = 1 << (digit - 1);
+    const allHave = noteTargets.every((index) => (state.notes[index] & bit) !== 0);
     addHistory();
-    state.notes[state.selected] ^= 1 << (digit - 1);
+    for (const index of noteTargets) {
+      if (allHave) state.notes[index] &= ~bit;
+      else state.notes[index] |= bit;
+    }
     saveGame();
     return;
   }
-  if (state.values[state.selected] === digit) return;
-  placeValue(state.selected, digit);
+
+  const changing = targets.filter((index) => (
+    state.values[index] !== digit || state.notes[index] !== 0
+  ));
+  if (!changing.length) return;
+  addHistory();
+  const placed = [];
+  for (const index of changing) {
+    if (state.values[index] !== digit) {
+      if (digit !== state.solution[index]) state.mistakes += 1;
+      state.values[index] = digit;
+      placed.push({ index, digit });
+    }
+    state.notes[index] = 0;
+  }
+  if (prefs.autoClean && placed.length) {
+    try {
+      Game.pruneNotes(state.notes, state.values, state.rules, placed);
+    } catch (error) {
+      // Keep editing available if a custom rule cannot be pruned.
+    }
+  }
+  updateSolved(true);
+  saveGame();
 }
 
 function eraseSelected() {
-  if (!selectedEditable.value) return;
-  const index = state.selected;
-  if (state.values[index] === 0 && state.notes[index] === 0) return;
+  if (!canErase.value) return;
+  const targets = editableSelection.value.filter((index) => (
+    state.values[index] !== 0 || state.notes[index] !== 0
+  ));
+  if (!targets.length) return;
   addHistory();
-  state.values[index] = 0;
-  state.notes[index] = 0;
+  for (const index of targets) {
+    state.values[index] = 0;
+    state.notes[index] = 0;
+  }
   updateSolved(false);
   saveGame();
 }
@@ -1118,7 +2052,7 @@ function toggleAutoCandidates() {
 }
 
 function toggleRuleScope() {
-  if (!ruleScopeAvailable.value) return;
+  if (!ruleScopeAvailable.value || state.multiSelect) return;
   prefs.ruleScope = !prefs.ruleScope;
   persistPrefs();
 }
@@ -1296,14 +2230,18 @@ function confirmReveal() {
 
 function revealAnswer() {
   if (!state.hasGame || state.revealed || state.solved) return;
+  advanceClock();
   state.values = state.solution.slice();
   state.notes = new Array(CELL_COUNT).fill(0);
   state.history = [];
   state.future = [];
   state.revealed = true;
   state.solved = false;
+  state.paused = false;
   state.checked = false;
   state.notesMode = false;
+  state.multiSelect = false;
+  state.selectedCells = state.selected >= 0 ? new Set([state.selected]) : new Set();
   state.winAnnounced = true;
   saveGame();
   toast('已显示完整答案。', 2200);
@@ -1386,20 +2324,67 @@ function changeWalkthroughSource(mode) {
    Lifecycle
    ------------------------------------------------------------ */
 
+function readSharedGameFromUrl() {
+  let shared = null;
+  // #ifdef H5
+  try {
+    if (typeof window !== 'undefined' && window.location.search.includes('p=')) {
+      const parsed = parseShareUrl(window.location.href);
+      if (parsed && parsed.game) {
+        shared = parsed.game;
+      }
+    }
+  } catch (error) {
+    shared = null;
+  }
+  if (shared) {
+    try {
+      window.history.replaceState(null, '', window.location.pathname + (window.location.hash || ''));
+    } catch (error) {
+      // Keep the original URL if history is unavailable.
+    }
+  }
+  // #endif
+  return shared;
+}
+
 watch(() => prefs.darkMode, applyWindowTheme);
 
 onLoad(() => {
   loadPrefs();
+  loadStats();
+  loadLibrary();
   applyWindowTheme();
-  if (loadGame()) {
-    syncUiFromGame();
+  todayDate.value = localDateString();
+  startTimer();
+  const shared = readSharedGameFromUrl();
+  if (shared && activateGameData(shared)) {
+    toast('已打开分享的题面。');
+  } else if (loadGame()) {
+    // The saved state is loaded, including elapsed time and pause state.
   } else {
     runGeneration(Game.normalizeRules({}), 'medium', { initial: true });
   }
 });
 
+onShow(() => {
+  pageVisible = true;
+  clockLast = Date.now();
+  todayDate.value = localDateString();
+  if (!timerHandle) startTimer();
+});
+
 onHide(() => {
+  advanceClock();
   saveGame();
+  pageVisible = false;
+});
+
+onUnload(() => {
+  advanceClock();
+  saveGame();
+  pageVisible = false;
+  stopTimer();
 });
 </script>
 
@@ -1494,6 +2479,49 @@ onHide(() => {
   font-weight: 700;
 }
 
+.meta-daily {
+  color: var(--accent-deep);
+  font-weight: 700;
+}
+
+.timer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 16rpx;
+  padding: 14rpx 18rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 16rpx;
+  background: var(--panel-soft);
+}
+
+.timer-display {
+  display: flex;
+  align-items: baseline;
+  gap: 12rpx;
+}
+
+.timer-caption {
+  color: var(--muted);
+  font-size: 20rpx;
+  font-weight: 700;
+  letter-spacing: 2rpx;
+}
+
+.timer-value {
+  color: var(--ink);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 32rpx;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.timer-pause {
+  flex: none;
+}
+
 .hero-actions {
   display: flex;
   flex: none;
@@ -1512,7 +2540,65 @@ onHide(() => {
 }
 
 .board-area {
+  position: relative;
   margin-top: 20rpx;
+}
+
+.pause-overlay {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 30rpx;
+  border-radius: 12rpx;
+  color: var(--ink);
+  text-align: center;
+  background: rgba(243, 238, 227, 0.94);
+  backdrop-filter: blur(4px);
+}
+
+.theme-dark .pause-overlay {
+  background: rgba(20, 24, 27, 0.94);
+}
+
+.pause-symbol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84rpx;
+  height: 84rpx;
+  border: 3rpx solid var(--teal);
+  border-radius: 50%;
+  color: var(--teal-deep);
+  font-size: 38rpx;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.pause-title {
+  margin-top: 16rpx;
+  font-size: 34rpx;
+  font-weight: 800;
+}
+
+.pause-copy {
+  margin-top: 8rpx;
+  color: var(--muted);
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+
+.pause-resume {
+  margin-top: 22rpx;
+  min-height: 68rpx;
+  padding: 0 28rpx;
+  font-size: 24rpx;
 }
 
 .board-footer {
@@ -1581,6 +2667,50 @@ onHide(() => {
   font-weight: 700;
 }
 
+.feature-nav {
+  display: flex;
+  gap: 10rpx;
+  margin-top: 16rpx;
+}
+
+.feature-button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 12rpx 4rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 14rpx;
+  background: var(--panel-strong);
+}
+
+.feature-button.is-active {
+  border-color: rgba(30, 114, 103, 0.45);
+  background: var(--teal-soft);
+}
+
+.feature-name {
+  color: var(--ink-2);
+  font-size: 21rpx;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.feature-button.is-active .feature-name {
+  color: var(--teal-deep);
+}
+
+.feature-sub {
+  margin-top: 3rpx;
+  color: var(--muted);
+  font-size: 17rpx;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 .play-panel {
   margin-top: 22rpx;
   padding: 26rpx;
@@ -1641,6 +2771,21 @@ onHide(() => {
   margin-bottom: 4rpx;
   font-size: 32rpx;
   line-height: 1;
+}
+
+.selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 12rpx;
+}
+
+.selection-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 20rpx;
+  font-weight: 700;
 }
 
 .numpad {
@@ -1862,6 +3007,75 @@ onHide(() => {
 .difficulty-wrap .chip {
   flex: 1 1 28%;
   text-align: center;
+}
+
+.custom-clue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+  padding: 18rpx 20rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 16rpx;
+  background: var(--panel-soft);
+}
+
+.custom-clue-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.clue-control {
+  margin-top: 14rpx;
+  padding: 18rpx 20rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 16rpx;
+  background: var(--panel-soft);
+}
+
+.clue-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24rpx;
+}
+
+.clue-step-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64rpx;
+  height: 64rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 50%;
+  color: var(--ink);
+  font-size: 38rpx;
+  font-weight: 700;
+  line-height: 1;
+  background: var(--panel-strong);
+}
+
+.clue-step-button.is-disabled {
+  opacity: 0.3;
+}
+
+.clue-number {
+  min-width: 100rpx;
+  color: var(--ink);
+  font-family: Cambria, "Songti SC", "SimSun", Georgia, serif;
+  font-size: 44rpx;
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+}
+
+.clue-slider {
+  margin: 12rpx 8rpx 0;
+}
+
+.clue-control .rule-note {
+  margin-bottom: 0;
 }
 
 .rule-grid {

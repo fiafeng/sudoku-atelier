@@ -104,6 +104,81 @@ page {
   color: var(--ink);
 }
 
+.page.theme-colorblind {
+  --teal: #1f6b9a;
+  --teal-deep: #174f74;
+  --teal-soft: #dceaf5;
+  --teal-tint: rgba(31, 107, 154, 0.07);
+  --rule-peer-ring: #1f6b9a;
+  --rule-peer-glow: rgba(31, 107, 154, 0.18);
+  --danger: #a85500;
+  --danger-soft: #fbe7cc;
+  --warning: #875300;
+  --warning-soft: #f8e8c8;
+  --user-digit: #1b5a99;
+  --cell-selected: #f3d7b7;
+  --cell-multi: #d8e5f4;
+  --cell-conflict: #f8debc;
+  --cell-wrong: #f7e7c2;
+  --cell-rule-peer: rgba(31, 107, 154, 0.1);
+  --cell-unit: #e6f0f8;
+  --gold: #9a6d1e;
+  --gold-soft: #f6ead0;
+}
+
+.page.theme-dark.theme-colorblind {
+  --teal: #7fbfff;
+  --teal-deep: #b9dbff;
+  --teal-soft: #1c3347;
+  --teal-tint: rgba(127, 191, 255, 0.08);
+  --rule-peer-ring: #7fbfff;
+  --rule-peer-glow: rgba(127, 191, 255, 0.22);
+  --danger: #ffb16b;
+  --danger-soft: #452b1b;
+  --warning: #ffd17a;
+  --warning-soft: #3b2f1a;
+  --user-digit: #93c7ff;
+  --cell-selected: #4a3522;
+  --cell-multi: #20364a;
+  --cell-conflict: #4a2d18;
+  --cell-wrong: #3e3118;
+  --cell-rule-peer: rgba(127, 191, 255, 0.16);
+  --cell-unit: rgba(127, 191, 255, 0.11);
+  --gold: #e5b770;
+  --gold-soft: #3d301c;
+}
+
+.page.theme-colorblind .cell.is-conflict {
+  background-image: repeating-linear-gradient(45deg, rgba(168, 85, 0, 0.22) 0 2px, transparent 2px 7px);
+}
+
+.page.theme-colorblind .cell.is-wrong {
+  background-image: repeating-linear-gradient(-45deg, rgba(135, 83, 0, 0.2) 0 2px, transparent 2px 8px);
+}
+
+.page.theme-dark.theme-colorblind .cell.is-conflict {
+  background-image: repeating-linear-gradient(45deg, rgba(255, 177, 107, 0.22) 0 2px, transparent 2px 7px);
+}
+
+.page.theme-dark.theme-colorblind .cell.is-wrong {
+  background-image: repeating-linear-gradient(-45deg, rgba(255, 209, 122, 0.2) 0 2px, transparent 2px 8px);
+}
+
+.page.theme-colorblind .mini-action.is-active,
+.page.theme-colorblind .tool-button.is-active,
+.page.theme-colorblind .chip.is-active,
+.page.theme-colorblind .rule-chip.is-active {
+  border-color: rgba(31, 107, 154, 0.45);
+  color: var(--teal-deep);
+  background: var(--teal-soft);
+}
+
+.page.theme-dark.theme-colorblind .mini-action.is-active,
+.page.theme-dark.theme-colorblind .tool-button.is-active {
+  border-color: rgba(127, 191, 255, 0.58);
+  background: rgba(127, 191, 255, 0.16);
+}
+
 .page,
 .page * {
   box-sizing: border-box;

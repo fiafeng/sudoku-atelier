@@ -73,9 +73,14 @@ export function generatePuzzle(options) {
   const difficulty = Core.difficultyMeta(opts.difficulty) ? opts.difficulty : 'medium';
   const meta = Core.difficultyMeta(difficulty);
   const rules = normalizeRules(opts.rules || {});
+  const customTarget = Number.isInteger(opts.targetClues)
+    && opts.targetClues >= 0
+    && opts.targetClues <= CELL_COUNT;
 
   if (hasVariant(rules)) {
-    const targetClues = Variants.targetCluesFor(rules.variant, difficulty);
+    const targetClues = customTarget
+      ? opts.targetClues
+      : Variants.targetCluesFor(rules.variant, difficulty);
     const generated = Variants.generatePuzzle({
       variant: rules.variant,
       targetClues,
@@ -98,11 +103,18 @@ export function generatePuzzle(options) {
     };
   }
 
-  const generated = Core.generatePuzzle({
+  const request = {
     rules,
     difficulty,
     maxAttempts: opts.maxAttempts,
-  });
+  };
+  if (customTarget) request.targetClues = opts.targetClues;
+  if (Number.isInteger(opts.rngSeed)) request.rng = Core.createRng(opts.rngSeed);
+  if (opts.deterministic) request.deterministic = true;
+  if (Number.isFinite(opts.timeBudgetMs) && opts.timeBudgetMs > 0) {
+    request.timeBudgetMs = opts.timeBudgetMs;
+  }
+  const generated = Core.generatePuzzle(request);
   if (!generated) throw new Error('标准数独生成失败，请重试。');
   return {
     ...generated,
@@ -110,6 +122,14 @@ export function generatePuzzle(options) {
     difficulty,
     unique: Boolean(generated.unique),
   };
+}
+
+export function normalizeMetaConstraints(variant, metaConstraints) {
+  return Variants.normalizeMetaConstraints(variant, metaConstraints || []);
+}
+
+export function createRng(seed) {
+  return Core.createRng(seed);
 }
 
 export function rateLogic(puzzle, rules) {

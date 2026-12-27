@@ -4,17 +4,31 @@
 
 uni-app 版复用了 Web 主版的核心生成、变体规则、逻辑推理与种子数据。
 
+在线 H5：<https://fiafeng.github.io/sudoku-atelier/>
+
+源码仓库：[GitHub](https://github.com/fiafeng/sudoku-atelier) · [Gitee 镜像](https://gitee.com/fiafeng/sudoku-atelier)
+
 | 首页 | 定制题目 |
 | --- | --- |
 | ![首页](screenshots/home.png) | ![定制题目](screenshots/generator.png) |
 
-| 深色模式 + 规则范围 | 逐步推理 |
+| 战绩统计 | 我的题库 |
 | --- | --- |
-| ![深色模式规则范围](screenshots/dark-rule-scope.png) | ![逐步推理](screenshots/walkthrough.png) |
+| ![战绩统计](screenshots/stats.png) | ![我的题库](screenshots/library.png) |
 
-窗口数独示例：
+| 每日一题 | 导出与分享 |
+| --- | --- |
+| ![每日一题](screenshots/daily.png) | ![导出与分享](screenshots/export.png) |
 
-![窗口数独](screenshots/window.png)
+| 深色模式 + 规则范围 | 色弱友好配色 |
+| --- | --- |
+| ![深色模式规则范围](screenshots/dark-rule-scope.png) | ![色弱友好配色](screenshots/colorblind.png) |
+
+逐步推理与窗口数独示例：
+
+| 逐步推理 | 窗口数独 |
+| --- | --- |
+| ![逐步推理](screenshots/walkthrough.png) | ![窗口数独](screenshots/window.png) |
 
 ## 当前功能
 
@@ -22,7 +36,17 @@ uni-app 版复用了 Web 主版的核心生成、变体规则、逻辑推理与�
 - 标准数独与四种可叠加规则：对角线、马步、国王、不连续。
 - 四种专项变体：窗口、锯齿、连续、杀手。
 - 极限杀手不使用单格笼，避免单格笼的和直接等同于已知数。
-- 棋盘标记：选中格、关联格、同数字格、冲突格、标签错误提示、对角线、规则范围。
+- 计时与暂停：实时显示用时，暂停后停止计时并锁定棋盘。
+- 题库：自动保存有进度的对局；支持收藏、重命名、删除和重新打开。
+- 每日一题：按日期生成同一道题，记录每日连击与最长连击。
+- 战绩统计：完成局数、累计用时、提示数、错误数、挑战完成；按难度、规则和组合汇总最佳用时。
+- 导入：81 位题面、分享链接、导出 JSON；按所选规则校验唯一解。
+- 导出与分享：题目串、可读题面、JSON 下载、分享链接复制。
+- 打印：H5 版可打印当前题目，或按当前生成器设置生成 1–10 题的题集，并选择是否附加答案页。
+- 多选批量操作：可一次为多个格子填数、切换笔记或擦除，也可以整行 / 整列 / 整宫选择。
+- 色弱友好配色：蓝橙配色与错误、冲突格纹理。
+- 自定义已知数数量：生成器可在可行范围内调整已知数数量。
+- 棋盘标记：选中格、关联格、同数字格、冲突格、错误提示、对角线、规则范围。
 - 专项图形：窗口虚线框、锯齿区域边界、连续白点、杀手笼子和笼和。
 - 输入：选格、数字键盘、笔记模式、擦除、自动清理笔记。
 - 自动候选数、错误检查、自动检查错误、挑战模式。
@@ -35,31 +59,30 @@ uni-app 版复用了 Web 主版的核心生成、变体规则、逻辑推理与�
   - 步骤目录、候选数开关。
   - 反证试探的分支验证路径。
 - 深色主题。
-- 本地保存当前题目、进度、笔记和偏好。
+- 本地保存当前题目、进度、笔记、题库、战绩和偏好。
 
-## 尚未迁移
+## 平台能力与限制
 
-首版聚焦移动端作答与推理体验，以下 Web 主版功能暂未搬到 uni-app：
-
-- 计时与暂停。
-- 题库、每日一题、战绩统计。
-- 导入、导出、分享链接、打印、题集打印。
-- 多选批量操作。
-- 色弱主题。
-- 自定义已知数数量。
-
-这些可以后续逐步补齐；核心逻辑已经抽成独立层，新增功能主要改 `src/pages/index/index.vue` 和组件即可。
+- **H5**：完整实现计时、题库、每日一题、战绩、导入导出、分享链接、打印与题集打印。直接打印调用浏览器打印对话框，并生成 A4 版式。
+- **微信小程序 / App**：导入、导出 JSON/题面、复制分享链接、计时、题库、每日一题、战绩、多选、色弱与自定义已知数都可在运行时使用。当前直接打印与题集打印只在 H5 版提供；App/小程序会给出提示，可以复制分享链接到浏览器中打开 H5 版后打印。
+- 小程序原生分享菜单没有额外配置；应用内提供的是复制分享链接。
+- 分享链接指向 GitHub Pages 上的 H5 版，打开后会用同一题面、规则和答案载入当前对局。
+- 项目不需要后端，所有数据保存在本机。
 
 ## 目录结构
 
 ```text
 .
 ├─ src/
-│  ├─ pages/index/index.vue          主页面（生成、作答、设置、帮助）
+│  ├─ pages/index/index.vue          主页面（生成、作答、计时、题库、统计、设置）
 │  ├─ components/
 │  │  ├─ SudokuBoard.vue             棋盘、候选数、范围高亮、专项图层
 │  │  ├─ BottomSheet.vue             通用底部面板
-│  │  └─ WalkthroughPanel.vue        逐步推理面板
+│  │  ├─ WalkthroughPanel.vue        逐步推理面板
+│  │  ├─ StatsSheet.vue              战绩统计面板
+│  │  ├─ LibrarySheet.vue            题库面板
+│  │  ├─ ImportSheet.vue             导入面板
+│  │  └─ ExportSheet.vue             导出、分享、打印面板
 │  ├─ core/
 │  │  ├─ sudoku-core.js              主 Web 版核心的 ESM 版本
 │  │  ├─ sudoku-variant-logic.js     专项变体逻辑
@@ -67,15 +90,19 @@ uni-app 版复用了 Web 主版的核心生成、变体规则、逻辑推理与�
 │  │  ├─ sudoku-variants.js          专项变体适配层
 │  │  ├─ vendor-sudoku-engine.js     内置 MIT 引擎封装
 │  │  ├─ game-api.js                 统一游戏 API
-│  │  └─ overlay.js                  窗口/锯齿/连续/杀手图层数据
-│  ├─ styles/theme.css               浅色/深色主题变量
+│  │  ├─ overlay.js                  窗口/锯齿/连续/杀手图层数据
+│  │  ├─ stats.js                    计时格式、每日配置和统计数据
+│  │  └─ transfer.js                 导入解析、分享链接和打印 HTML
+│  ├─ styles/theme.css               浅色/深色/色弱主题变量
 │  ├─ App.vue
 │  ├─ main.js
 │  ├─ manifest.json
 │  └─ pages.json
 ├─ release/                          Android 安装包与校验值
 ├─ scripts/sync-core.mjs             从本地 Web 主版同步并转换核心模块（可选）
-├─ tests/h5-smoke.py                 H5 构建冒烟测试
+├─ tests/
+│  ├─ h5-smoke.py                    主流程冒烟测试
+│  └─ h5-features.py                 计时/多选/题库/每日/统计/导入导出/打印测试
 └─ screenshots/                      README 截图
 ```
 
@@ -109,12 +136,12 @@ H5 构建产物在 `dist/build/h5`，微信小程序构建产物在 `dist/build/
 
 ## Android 安装包
 
-当前已经生成了一份可直接安装的测试包：
+当前版本：`v0.2.0`。
 
-- 文件：[`release/sudoku-atelier-0.1.0.apk`](release/sudoku-atelier-0.1.0.apk)
-- GitHub Release：[v0.1.0](https://github.com/fiafeng/sudoku-atelier/releases/tag/v0.1.0)
+- 文件：[`release/sudoku-atelier-0.2.0.apk`](release/sudoku-atelier-0.2.0.apk)
+- GitHub Release：[v0.2.0](https://github.com/fiafeng/sudoku-atelier/releases/tag/v0.2.0)
 - 包名：`com.sudokuatelier.app`
-- 版本：`0.1.0`（versionCode 100）
+- 版本：`0.2.0`（versionCode 200）
 - DCloud appid：`__UNI__611F285`
 - 签名：DCloud 云端证书
 - 支持 CPU：`arm64-v8a`、`armeabi-v7a`、`x86`
@@ -122,7 +149,7 @@ H5 构建产物在 `dist/build/h5`，微信小程序构建产物在 `dist/build/
 - 应用图标：数独工坊九宫格图标
 - 校验值见 [`release/SHA256SUMS.txt`](release/SHA256SUMS.txt)
 
-这份 APK 通过 HBuilderX 登录账号云端打包生成，应用已关闭 uni 统计。它是测试包，不适合直接提交应用商店；正式发布前需要补充隐私合规配置并使用自己的签名证书。APK 中仍会看到 DCloud 运行时带入的基础权限（网络、存储、设备状态等），当前应用代码不读取这些权限。
+这份 APK 通过 HBuilderX 登录账号云端打包生成，应用已关闭 uni 统计。它是测试包，不适合直接提交应用商店；正式发布前需要补充隐私合规配置并使用自己的签名证书。APK 中仍会看到 DCloud 运行时带入的基础权限（网络、存储、设备状态等），当前应用代码不读取这些权限。旧版本 `v0.1.0` 仍保留在 GitHub/Gitee 的 Releases 页面。
 
 使用 HBuilderX CLI 重新打包 Android：
 
@@ -138,20 +165,32 @@ H5 构建产物在 `dist/build/h5`，微信小程序构建产物在 `dist/build/
 
 ## 验证
 
-H5 端到端冒烟测试（需要 Playwright 和已构建的 H5 产物）：
+H5 端到端测试（需要 Playwright 和已构建的 H5 产物）：
 
 ```bash
 npm run build:h5
 python tests/h5-smoke.py
+python tests/h5-features.py
 
 # 其他浏览器
 UI_BROWSER=firefox python tests/h5-smoke.py
 UI_BROWSER=webkit python tests/h5-smoke.py
+UI_BROWSER=firefox python tests/h5-features.py
+UI_BROWSER=webkit python tests/h5-features.py
 # Windows PowerShell:
 # $env:UI_BROWSER="firefox"; python tests/h5-smoke.py
 ```
 
-测试覆盖初始题目生成、填写、撤销/重做、笔记、擦除、提示、规则题生成、规则范围、深色主题、当前确认盘面推理、系统标准解法、反证试探分支、步骤目录和刷新后的本地恢复。
+或者使用 npm 脚本：
+
+```bash
+npm run test:h5
+npm run test:features
+```
+
+主流程测试覆盖初始题目生成、填写、撤销/重做、笔记、擦除、提示、规则题生成、规则范围、深色主题、当前确认盘面推理、系统标准解法、反证试探分支、步骤目录和刷新后的本地恢复。
+
+功能测试覆盖计时与暂停、多选批量、色弱主题、自定义已知数、题库收藏/重命名、每日一题入口、近完成题面导入、导出分享链接、打印与战绩记录。
 
 构建验证：
 
@@ -161,7 +200,7 @@ npm run build:mp-weixin
 npm run build:app
 ```
 
-H5 冒烟测试已在 Chrome、Firefox、WebKit 三套浏览器中通过；微信小程序和 App 已验证能编译出产物，真机运行请在微信开发者工具和 HBuilderX 中检查。当前尚未做微信/App 的自动化真机测试。
+H5 测试在 Chrome、Firefox、WebKit 中运行；Firefox 的打印对话框会阻塞自动化，因此打印断言在 Chrome 与 WebKit 中执行。微信小程序和 App 已验证能编译出产物，真机运行请在微信开发者工具和 HBuilderX 中检查。当前尚未做微信/App 的自动化真机测试。
 
 ## 核心同步
 
@@ -187,5 +226,7 @@ npm run sync:core
 
 - 当前 uni-app 版没有使用 Web Worker，生成在 H5/小程序/App 的 JavaScript 主线程中同步执行；生成期间显示遮罩，极端组合会依赖内置种子池加速。
 - 棋盘和候选数使用普通 `view/text` 与 CSS 实现，没有 DOM/SVG API 依赖；专项图层被转换成绝对定位的线段、窗口框、白点和笼和。
-- 当前项目没有定时器与暂停计时，保存的内容只有题目、填写、笔记、揭晓/完成状态、提示次数和逻辑评级。
+- 计时在应用隐藏或页面不可见时停止推进；暂停状态会随当前题目保存，刷新后恢复。
+- 题库和战绩使用本地存储，不需要账号或网络。
+- 分享链接和直接打印依赖 H5；App/小程序复制链接后可以在浏览器打开 H5 版继续操作。
 - 主 Web 版使用 `window` / DOM API；uni-app 版只复用不依赖 DOM 的核心逻辑，界面部分为重新实现。
