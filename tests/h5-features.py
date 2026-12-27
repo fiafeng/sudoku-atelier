@@ -5,7 +5,7 @@
 再运行：
     python tests/h5-features.py
 
-覆盖计时与暂停、多选批量、色弱主题、自定义已知数、题库、每日一题、
+覆盖手机首屏布局、计时与暂停、多选批量、色弱主题、自定义已知数、题库、每日一题、
 导入、导出/分享链接、打印、战绩记录。
 """
 
@@ -114,6 +114,26 @@ def fill_correct_cell(page, index, digit):
 def test_h5_features(browser, url):
     context, page, errors = make_page(browser)
     load(page, url)
+
+    # 手机尺寸下，主要操作区应完整位于首屏内。
+    layout = page.evaluate(
+        """() => {
+          const box = (selector) => {
+            const node = document.querySelector(selector);
+            return node ? node.getBoundingClientRect().bottom : 0;
+          };
+          return {
+            actionBottom: box('.action-row'),
+            tipBottom: box('.play-tip'),
+            height: window.innerHeight,
+            scrollWidth: document.documentElement.scrollWidth,
+            width: window.innerWidth,
+          };
+        }"""
+    )
+    assert layout["actionBottom"] <= layout["height"], layout
+    assert layout["tipBottom"] <= layout["height"], layout
+    assert layout["scrollWidth"] <= layout["width"] + 1, layout
 
     # 计时与暂停。
     page.wait_for_timeout(1300)

@@ -36,6 +36,7 @@ uni-app 版复用了 Web 主版的核心生成、变体规则、逻辑推理与�
 - 标准数独与四种可叠加规则：对角线、马步、国王、不连续。
 - 四种专项变体：窗口、锯齿、连续、杀手。
 - 极限杀手不使用单格笼，避免单格笼的和直接等同于已知数。
+- 手机紧凑布局：计时与暂停并入标题区，功能入口压成单行；数字键盘改为单行，游戏区、输入区和操作按钮可在常见手机首屏内完整显示。
 - 计时与暂停：实时显示用时，暂停后停止计时并锁定棋盘。
 - 题库：自动保存有进度的对局；支持收藏、重命名、删除和重新打开。
 - 每日一题：按日期生成同一道题，记录每日连击与最长连击。
@@ -136,12 +137,12 @@ H5 构建产物在 `dist/build/h5`，微信小程序构建产物在 `dist/build/
 
 ## Android 安装包
 
-当前版本：`v0.2.0`。
+当前版本：`v0.2.1`。
 
-- 文件：[`release/sudoku-atelier-0.2.0.apk`](release/sudoku-atelier-0.2.0.apk)
-- GitHub Release：[v0.2.0](https://github.com/fiafeng/sudoku-atelier/releases/tag/v0.2.0)
+- 文件：[`release/sudoku-atelier-0.2.1.apk`](release/sudoku-atelier-0.2.1.apk)
+- GitHub Release：[v0.2.1](https://github.com/fiafeng/sudoku-atelier/releases/tag/v0.2.1)
 - 包名：`com.sudokuatelier.app`
-- 版本：`0.2.0`（versionCode 200）
+- 版本：`0.2.1`（versionCode 210）
 - DCloud appid：`__UNI__611F285`
 - 签名：DCloud 云端证书
 - 支持 CPU：`arm64-v8a`、`armeabi-v7a`、`x86`
@@ -149,7 +150,7 @@ H5 构建产物在 `dist/build/h5`，微信小程序构建产物在 `dist/build/
 - 应用图标：数独工坊九宫格图标
 - 校验值见 [`release/SHA256SUMS.txt`](release/SHA256SUMS.txt)
 
-这份 APK 通过 HBuilderX 登录账号云端打包生成，应用已关闭 uni 统计。它是测试包，不适合直接提交应用商店；正式发布前需要补充隐私合规配置并使用自己的签名证书。APK 中仍会看到 DCloud 运行时带入的基础权限（网络、存储、设备状态等），当前应用代码不读取这些权限。旧版本 `v0.1.0` 仍保留在 GitHub/Gitee 的 Releases 页面。
+这份 APK 通过 HBuilderX 登录账号云端打包生成，应用已关闭 uni 统计。它是测试包，不适合直接提交应用商店；正式发布前需要补充隐私合规配置并使用自己的签名证书。APK 中仍会看到 DCloud 运行时带入的基础权限（网络、存储、设备状态等），当前应用代码不读取这些权限。旧版本 `v0.1.0`、`v0.2.0` 仍保留在 GitHub/Gitee 的 Releases 页面。
 
 使用 HBuilderX CLI 重新打包 Android：
 
@@ -190,7 +191,7 @@ npm run test:features
 
 主流程测试覆盖初始题目生成、填写、撤销/重做、笔记、擦除、提示、规则题生成、规则范围、深色主题、当前确认盘面推理、系统标准解法、反证试探分支、步骤目录和刷新后的本地恢复。
 
-功能测试覆盖计时与暂停、多选批量、色弱主题、自定义已知数、题库收藏/重命名、每日一题入口、近完成题面导入、导出分享链接、打印与战绩记录。
+功能测试覆盖手机首屏布局、计时与暂停、多选批量、色弱主题、自定义已知数、题库收藏/重命名、每日一题入口、近完成题面导入、导出分享链接、打印与战绩记录。
 
 构建验证：
 

@@ -16,23 +16,23 @@
                 <text v-if="prefs.challengeMode" class="meta-text meta-challenge">挑战模式</text>
               </view>
             </view>
-            <view class="hero-actions">
-              <view class="small-action" hover-class="is-pressed" @tap="openGenerator">新题</view>
-              <view class="small-action" hover-class="is-pressed" @tap="openSettings">设置</view>
+            <view class="hero-side">
+              <view class="hero-actions">
+                <view class="small-action" hover-class="is-pressed" @tap="openGenerator">新题</view>
+                <view class="small-action" hover-class="is-pressed" @tap="openSettings">设置</view>
+              </view>
+              <view class="hero-timer">
+                <view class="timer-display">
+                  <text class="timer-value">{{ timerText }}</text>
+                </view>
+                <view
+                  class="mini-action timer-pause"
+                  :class="{ 'is-active': state.paused, 'is-disabled': !canPause }"
+                  hover-class="is-pressed"
+                  @tap="togglePause"
+                >{{ state.paused ? '继续' : '暂停' }}</view>
+              </view>
             </view>
-          </view>
-
-          <view class="timer-bar">
-            <view class="timer-display">
-              <text class="timer-caption">用时</text>
-              <text class="timer-value">{{ timerText }}</text>
-            </view>
-            <view
-              class="mini-action timer-pause"
-              :class="{ 'is-active': state.paused, 'is-disabled': !canPause }"
-              hover-class="is-pressed"
-              @tap="togglePause"
-            >{{ state.paused ? '继续' : '暂停' }}</view>
           </view>
 
           <view class="board-area">
@@ -80,23 +80,18 @@
             <view class="feature-nav">
               <view class="feature-button" :class="{ 'is-active': state.dailyDate === todayDate }" hover-class="is-pressed" @tap="startDaily">
                 <text class="feature-name">每日一题</text>
-                <text class="feature-sub">{{ dailyFeatureSub }}</text>
               </view>
               <view class="feature-button" hover-class="is-pressed" @tap="openLibrary">
                 <text class="feature-name">题库</text>
-                <text class="feature-sub">{{ libraryCountLabel }}</text>
               </view>
               <view class="feature-button" hover-class="is-pressed" @tap="openStats">
                 <text class="feature-name">战绩</text>
-                <text class="feature-sub">统计</text>
               </view>
               <view class="feature-button" hover-class="is-pressed" @tap="openImport">
                 <text class="feature-name">导入</text>
-                <text class="feature-sub">题面</text>
               </view>
               <view class="feature-button" hover-class="is-pressed" @tap="openExport">
                 <text class="feature-name">导出</text>
-                <text class="feature-sub">分享</text>
               </view>
             </view>
           </view>
@@ -104,10 +99,7 @@
 
         <view class="panel play-panel">
           <view class="play-head">
-            <view>
-              <text class="play-eyebrow">PLAY</text>
-              <text class="play-title">填写与推理</text>
-            </view>
+            <text class="play-title">填写与推理</text>
             <view class="small-action" hover-class="is-pressed" @tap="quickNewGame">换一题</view>
           </view>
 
@@ -186,7 +178,6 @@
         <view class="primary-button" hover-class="is-pressed" @tap="openGenerator">选择题目</view>
       </view>
 
-      <text class="page-footer">SUDOKU ATELIER · UNI-APP · 本地运行</text>
     </view>
 
     <BottomSheet
@@ -358,7 +349,7 @@
         <text>玩法说明</text>
         <text class="link-arrow">›</text>
       </view>
-      <text class="version-note">uni-app 版本 0.2.0</text>
+      <text class="version-note">uni-app 版本 0.2.1</text>
     </BottomSheet>
 
     <BottomSheet
@@ -934,13 +925,6 @@ const dailyButtonLabel = computed(() => {
   if (stats.daily.completed[date]) return '重玩今日一题';
   return '开始今日一题';
 });
-const dailyFeatureSub = computed(() => {
-  if (state.dailyDate !== todayDate.value) return '今日';
-  if (state.solved) return '已完成';
-  if (state.revealed) return '已揭晓';
-  return '进行中';
-});
-const libraryCountLabel = computed(() => (library.value.length ? `${library.value.length} 局` : '空'));
 const saveCurrentLabel = computed(() => (state.libraryId ? '已保存到题库' : '保存当前题目'));
 const libraryRows = computed(() => library.value
   .slice()
@@ -2398,7 +2382,7 @@ onUnload(() => {
   width: 100%;
   max-width: 520px;
   margin: 0 auto;
-  padding: 24rpx 24rpx calc(56rpx + env(safe-area-inset-bottom));
+  padding: 16rpx 24rpx calc(24rpx + env(safe-area-inset-bottom));
 }
 
 .panel {
@@ -2409,7 +2393,7 @@ onUnload(() => {
 }
 
 .board-panel {
-  padding: 26rpx 26rpx 22rpx;
+  padding: 20rpx 26rpx 18rpx;
 }
 
 .hero {
@@ -2425,13 +2409,12 @@ onUnload(() => {
   min-width: 0;
 }
 
-.eyebrow,
-.play-eyebrow {
+.eyebrow {
   color: var(--accent);
-  font-size: 20rpx;
+  font-size: 19rpx;
   font-weight: 800;
   letter-spacing: 3rpx;
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
 .mode-title {
@@ -2446,12 +2429,12 @@ onUnload(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8rpx 14rpx;
-  margin-top: 10rpx;
+  gap: 6rpx 12rpx;
+  margin-top: 8rpx;
 }
 
 .meta-badge {
-  padding: 5rpx 14rpx;
+  padding: 4rpx 12rpx;
   border-radius: 999rpx;
   color: #fffaf3;
   font-size: 20rpx;
@@ -2465,8 +2448,8 @@ onUnload(() => {
 
 .meta-text {
   color: var(--muted);
-  font-size: 21rpx;
-  line-height: 1.45;
+  font-size: 20rpx;
+  line-height: 1.4;
 }
 
 .meta-status {
@@ -2484,38 +2467,44 @@ onUnload(() => {
   font-weight: 700;
 }
 
-.timer-bar {
+.hero-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8rpx;
+}
+
+.hero-timer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16rpx;
-  margin-top: 16rpx;
-  padding: 14rpx 18rpx;
+  gap: 4rpx;
+  padding: 3rpx 8rpx;
   border: 1rpx solid var(--line);
-  border-radius: 16rpx;
+  border-radius: 12rpx;
   background: var(--panel-soft);
 }
 
 .timer-display {
   display: flex;
   align-items: baseline;
-  gap: 12rpx;
-}
-
-.timer-caption {
-  color: var(--muted);
-  font-size: 20rpx;
-  font-weight: 700;
-  letter-spacing: 2rpx;
+  gap: 4rpx;
 }
 
 .timer-value {
   color: var(--ink);
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  font-size: 32rpx;
+  font-size: 26rpx;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+}
+
+.hero-timer .timer-pause {
+  min-height: 56rpx;
+  padding: 6rpx 12rpx;
+  border-radius: 10rpx;
+  font-size: 17rpx;
 }
 
 .timer-pause {
@@ -2602,7 +2591,7 @@ onUnload(() => {
 }
 
 .board-footer {
-  margin-top: 18rpx;
+  margin-top: 12rpx;
 }
 
 .progress-top {
@@ -2618,8 +2607,8 @@ onUnload(() => {
 }
 
 .progress-track {
-  height: 8rpx;
-  margin-top: 8rpx;
+  height: 6rpx;
+  margin-top: 6rpx;
   overflow: hidden;
   border-radius: 999rpx;
   background: var(--line);
@@ -2636,7 +2625,7 @@ onUnload(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 10rpx;
-  margin-top: 16rpx;
+  margin-top: 10rpx;
 }
 
 .mini-action {
@@ -2669,20 +2658,20 @@ onUnload(() => {
 
 .feature-nav {
   display: flex;
-  gap: 10rpx;
-  margin-top: 16rpx;
+  gap: 6rpx;
+  margin-top: 8rpx;
 }
 
 .feature-button {
   display: flex;
   flex: 1;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-width: 0;
-  padding: 12rpx 4rpx;
+  min-height: 60rpx;
+  padding: 8rpx 2rpx;
   border: 1rpx solid var(--line);
-  border-radius: 14rpx;
+  border-radius: 12rpx;
   background: var(--panel-strong);
 }
 
@@ -2693,9 +2682,9 @@ onUnload(() => {
 
 .feature-name {
   color: var(--ink-2);
-  font-size: 21rpx;
+  font-size: 20rpx;
   font-weight: 800;
-  line-height: 1.3;
+  line-height: 1.2;
   white-space: nowrap;
 }
 
@@ -2703,30 +2692,21 @@ onUnload(() => {
   color: var(--teal-deep);
 }
 
-.feature-sub {
-  margin-top: 3rpx;
-  color: var(--muted);
-  font-size: 17rpx;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
 .play-panel {
-  margin-top: 22rpx;
-  padding: 26rpx;
+  margin-top: 14rpx;
+  padding: 18rpx;
 }
 
 .play-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16rpx;
 }
 
 .play-title {
   display: block;
-  margin-top: 2rpx;
-  font-size: 38rpx;
+  font-size: 32rpx;
   font-weight: 800;
   line-height: 1.25;
 }
@@ -2735,7 +2715,7 @@ onUnload(() => {
   display: flex;
   justify-content: space-between;
   gap: 10rpx;
-  margin-top: 20rpx;
+  margin-top: 12rpx;
 }
 
 .tool-button {
@@ -2743,13 +2723,13 @@ onUnload(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 94rpx;
+  min-height: 84rpx;
   flex: 1;
-  padding: 8rpx 4rpx;
+  padding: 6rpx 4rpx;
   border: 1rpx solid var(--line);
-  border-radius: 16rpx;
+  border-radius: 14rpx;
   color: var(--ink-soft);
-  font-size: 20rpx;
+  font-size: 19rpx;
   font-weight: 700;
   background: var(--panel-strong);
 }
@@ -2768,8 +2748,8 @@ onUnload(() => {
 }
 
 .tool-icon {
-  margin-bottom: 4rpx;
-  font-size: 32rpx;
+  margin-bottom: 2rpx;
+  font-size: 30rpx;
   line-height: 1;
 }
 
@@ -2790,9 +2770,9 @@ onUnload(() => {
 
 .numpad {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  margin-top: 20rpx;
+  flex-wrap: nowrap;
+  gap: 4rpx;
+  margin-top: 12rpx;
 }
 
 .number-button {
@@ -2800,11 +2780,11 @@ onUnload(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: calc(33.333% - 6rpx);
-  height: 94rpx;
-  margin-bottom: 10rpx;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 84rpx;
   border: 1rpx solid var(--line);
-  border-radius: 16rpx;
+  border-radius: 12rpx;
   color: var(--ink);
   background: var(--panel-strong);
 }
@@ -2816,17 +2796,17 @@ onUnload(() => {
 
 .number-value {
   font-family: Cambria, "Songti SC", "SimSun", Georgia, serif;
-  font-size: 44rpx;
+  font-size: 40rpx;
   font-weight: 700;
   line-height: 1;
 }
 
 .number-count {
   position: absolute;
-  right: 12rpx;
-  bottom: 8rpx;
+  right: 4rpx;
+  bottom: 4rpx;
   color: var(--muted);
-  font-size: 18rpx;
+  font-size: 15rpx;
   line-height: 1;
 }
 
@@ -2834,7 +2814,7 @@ onUnload(() => {
   display: flex;
   justify-content: space-between;
   gap: 10rpx;
-  margin-top: 8rpx;
+  margin-top: 6rpx;
 }
 
 .action-button {
@@ -2857,13 +2837,19 @@ onUnload(() => {
 }
 
 .play-tip {
-  margin-top: 18rpx;
-  padding: 16rpx 18rpx;
-  border-radius: 14rpx;
+  margin-top: 10rpx;
+  padding: 10rpx 14rpx;
+  border-radius: 12rpx;
   color: var(--muted);
-  font-size: 21rpx;
-  line-height: 1.55;
+  font-size: 19rpx;
+  line-height: 1.45;
   background: var(--panel-soft);
+}
+
+@media (max-width: 340px) {
+  .play-tip {
+    display: none;
+  }
 }
 
 .sheet-footer-row {
@@ -2945,15 +2931,6 @@ onUnload(() => {
 
 .empty-state .primary-button {
   margin-top: 30rpx;
-}
-
-.page-footer {
-  display: block;
-  margin-top: 30rpx;
-  color: var(--muted-2);
-  font-size: 19rpx;
-  letter-spacing: 2rpx;
-  text-align: center;
 }
 
 /* Selector sheet */

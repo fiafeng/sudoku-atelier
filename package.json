@@ -1,6 +1,6 @@
 {
   "name": "sudoku-atelier-uniapp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "数独工坊 uni-app 版：标准数独、特殊规则与窗口/锯齿/连续/杀手专项玩法",
   "scripts": {
